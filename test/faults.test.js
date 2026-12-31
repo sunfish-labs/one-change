@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { buildRoad, createRun, driverSteer, stateHash, HZ, RIPPLES } from '../src/sim.js';
-import { FAULTS, setupFor } from '../src/faults.js';
+import { FAULTS, RIVAL, setupFor } from '../src/faults.js';
 import { selfTest, EXPECTED } from '../src/selftest.js';
 
 const curves = JSON.parse(fs.readFileSync(new URL('../data/curves.json', import.meta.url)));
@@ -66,16 +66,14 @@ test('rack: a one-sided bump darts the car, a full-width bump does not', () => {
   assert.ok(side.r !== 0);
 });
 
-test('rack: raising the rack cures the dart; stiffer springs halve it at a cost; toe-in does not touch it', () => {
+test('rack: raising the rack cures the dart; softer springs make it worse; toe-in does not touch it', () => {
   const r = all(fault('rack'));
   assert.ok(r.broken.dart > 0.5, 'broken car darts over the planks: ' + r.broken.dart);
   assert.ok(r.rack.dart < 0.2 * r.broken.dart, 'right fix removes the dart');
   assert.ok(r.rack.time < r.broken.time - 0.1, 'and is faster, from the model alone: ' + r.rack.time + ' vs ' + r.broken.time);
-  // stiffer front springs: less wheel travel so less dart, but still some, wheels spend longer off the road, runs wider, slower than the right fix
-  assert.ok(r.frontSprings.dart < 0.8 * r.broken.dart && r.frontSprings.dart > 0.25 * r.broken.dart);
-  assert.ok(r.frontSprings.air > r.rack.air);
-  assert.ok(r.frontSprings.bend1 > r.rack.bend1);
-  assert.ok(r.frontSprings.time > r.rack.time);
+  // softer front springs: more wheel travel over the same bump, so more toe change and a bigger dart; slower than broken
+  assert.ok(r.frontSprings.dart > 1.05 * r.broken.dart, 'softer springs dart further: ' + r.frontSprings.dart + ' vs ' + r.broken.dart);
+  assert.ok(r.frontSprings.time > r.broken.time, 'and are slower: ' + r.frontSprings.time + ' vs ' + r.broken.time);
   // static toe-in: the toe curve is unchanged, so the dart is unchanged; the scrub costs speed on the straight and time overall
   assert.ok(r.toe.dart > 0.9 * r.broken.dart);
   assert.ok(r.toe.v128 < r.broken.v128 - 0.1, 'scrub: ' + r.toe.v128 + ' vs ' + r.broken.v128);
@@ -101,14 +99,12 @@ test('rebound: the car ratchets down over the ripples; softer rebound cures it; 
   assert.ok(r.height.time > r.dampers.time);
 });
 
-test('rear bar: the stiff rear bar spins the car; softening it cures it; a stiff front bar rebalances it but skips over bumps; stiff rear springs make it worse', () => {
+test('rear bar: the stiff rear bar spins the car; softening it cures it; a softer front bar and stiffer rear springs both spin it harder', () => {
   const r = all(fault('rearbar'));
   assert.ok(r.broken.slip > 1 && r.broken.spinAt < 7.5, 'broken car spins in the first bend at about 7 s: ' + r.broken.spinAt);
   assert.ok(r.rearBar.slip < 0.25 && r.rearBar.time < r.broken.time - 1);
-  // stiff front bar: balance restored so no spin, but with both bars stiff the wheels spend longer in the air over one-sided bumps, and it is slower
-  assert.ok(r.frontBar.slip < 0.3);
-  assert.ok(r.frontBar.air > 1.2 * r.rearBar.air, 'skips: ' + r.frontBar.air + ' vs ' + r.rearBar.air);
-  assert.ok(r.frontBar.time > r.rearBar.time + 0.05);
+  // softer front bar: the front takes even less of the load transfer, so the rear is overloaded sooner and it spins harder
+  assert.ok(r.frontBar.slip > 1.5 * r.broken.slip && r.frontBar.spinAt <= r.broken.spinAt + 0.05, 'spins harder, no later: ' + r.frontBar.slip + ' at ' + r.frontBar.spinAt + ' vs ' + r.broken.slip + ' at ' + r.broken.spinAt);
   // stiffer rear springs: still spins, in the same bend
   assert.ok(r.rearSprings.slip > 1 && r.rearSprings.spinAt < 7.5);
 });
@@ -131,8 +127,22 @@ test('with a wobbly thumb (20 different drives each): good and right-fix cars ne
   const med = a => a.slice().sort((x, y) => x - y)[10];
   // a wobbly thumb alone moves the fixed car up to 0.4 m, so single drives overlap: compare the typical drive
   assert.ok(med(dartBroken) > 2 * med(dartFixed), 'typical dart ' + med(dartBroken) + ' vs typical wander ' + med(dartFixed));
-  assert.ok(count(setupFor(fault('rebound'), null), lost) >= 18, 'rebound');
-  assert.ok(count(setupFor(fault('rearbar'), null), lost) >= 18, 'rear bar');
-  assert.ok(count(setupFor(fault('rearbar'), 'rearSprings'), lost) >= 18, 'rear springs do not cure it');
-  assert.ok(count(setupFor(fault('rearbar'), 'frontBar'), lost) <= 3, 'front bar cures the spin in nearly every drive');
+  // The gate for a daily car: stars are scored by pick, so "Not fixed" must be something the player saw.
+  for (const f of FAULTS) {
+    const broken = count(setupFor(f, null), lost);
+    assert.ok(broken >= 15, f.id + ' broken car is lost in most drives: ' + broken + '/20');
+    for (const p of f.parts) if (!p.right) {
+      const n = count(setupFor(f, p.id), lost);
+      assert.ok(n >= 5, f.id + ' wrong part ' + p.id + ' must visibly fail: ' + n + '/20');
+    }
+  }
+});
+
+test('the rival is a clean, catchable lap: never lost, about 25 s, and no broken car can beat it even with the robot driving', () => {
+  const rival = drive(RIVAL);
+  assert.equal(rival.off, 0);
+  assert.ok(rival.slip < 0.25);
+  assert.ok(rival.time > 24.5 && rival.time < 25.5, 'rival time ' + rival.time);
+  assert.ok(rival.time > drive({}).time + 2, 'well inside what the healthy car can do');
+  for (const f of FAULTS) assert.ok(drive(setupFor(f, null)).time > rival.time, f.id + ' broken, driven perfectly, still loses to the rival');
 });
