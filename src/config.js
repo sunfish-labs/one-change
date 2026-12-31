@@ -1,4 +1,4 @@
 // Empty means that choice is not shown at all.
-// Set to 'https://sunfish-labs.com/' once the site's "one-change" form is deployed (its pull request 135).
-export const EMAIL_ENDPOINT = '';
+// The site's "one-change" form: stores the address and which car, no IP or country.
+export const EMAIL_ENDPOINT = 'https://sunfish-labs.com/';
 export const WORKBENCH_URL = 'https://sunfish-labs.com/contactpatch/workbench';

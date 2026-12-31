@@ -88,7 +88,7 @@ function offer(panel, faultId) {
   const close = el('button', box, '×', 'close');
   close.setAttribute('aria-label', 'Dismiss');
   close.onclick = () => { offerClosed = true; box.remove(); };
-  if (EMAIL_ENDPOINT) emailChoice(el('div', box));
+  if (EMAIL_ENDPOINT) emailChoice(el('div', box), faultId);
   if (WORKBENCH_URL) {
     const a = el('a', box, 'See the real suspension behind this');
     a.href = workbenchLink(WORKBENCH_URL, faultId);
@@ -103,7 +103,7 @@ function offer(panel, faultId) {
   }
 }
 
-function emailChoice(box) {
+function emailChoice(box, faultId) {
   el('button', box, 'Get tomorrow’s car', 'quiet').onclick = () => {
     log('offer_clicked', 'email');
     box.textContent = '';
@@ -118,7 +118,8 @@ function emailChoice(box) {
       e.preventDefault();
       send.disabled = true;
       try {
-        const res = await fetch(EMAIL_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: input.value, source: 'onechange' }) });
+        // A plain form post: no custom headers, so the browser sends it cross-site without asking the server first.
+        const res = await fetch(EMAIL_ENDPOINT, { method: 'POST', body: new URLSearchParams({ 'form-name': 'one-change', email: input.value, utm_source: 'onechange', fault: faultId }) });
         if (!res.ok) throw new Error(res.status);
         log('email_joined');
         box.textContent = 'Done. See you tomorrow.';
