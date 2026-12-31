@@ -11,7 +11,7 @@ export const FAULTS = [
     id: 'rack',
     question: 'It darted over the bumps. What would you change?',
     setup: { frontToe: 'rackLow' },
-    clipStart: 1.6,
+    clipStart: 2.4,
     parts: [
       { id: 'rack', label: 'Steering rack', action: 'Raise it', mesh: 'rack', anim: 'up', right: true,
         change: { frontToe: 'rackCorrect' },
@@ -31,7 +31,7 @@ export const FAULTS = [
     id: 'rebound',
     question: 'It sank lower on every ripple, then slid wide. What would you change?',
     setup: { rebF: 26000, rebR: 26000 },
-    clipStart: 3.2,
+    clipStart: 5.2,
     parts: [
       { id: 'dampers', label: 'Dampers', action: 'Let them spring back faster', mesh: 'dampers', anim: 'thin', right: true,
         change: { rebF: 3200, rebR: 3400 },
@@ -51,7 +51,7 @@ export const FAULTS = [
     id: 'rearbar',
     question: 'The back snapped round in the bend. What would you change?',
     setup: { arbR: 60000 },
-    clipStart: 3.6,
+    clipStart: 6.0,
     parts: [
       { id: 'rearBar', label: 'Rear anti-roll bar', action: 'Softer', mesh: 'rearBar', anim: 'thin', right: true,
         change: { arbR: 8000 },

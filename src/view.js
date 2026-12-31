@@ -87,8 +87,10 @@ export function buildWorld(road) {
 }
 
 // ---------- car ----------
-export function makeCar({ color = 0x9a9a9a } = {}) {
-  const mat = c => new THREE.MeshLambertMaterial({ color: c });
+export function makeCar({ color = 0x9a9a9a, ghost = false } = {}) {
+  const phantom = ghost && new THREE.MeshBasicMaterial({ color: 0x8fd0ff, transparent: true, opacity: 0.35, depthWrite: false });
+  const mat = c => phantom || new THREE.MeshLambertMaterial({ color: c });
+  const accent = new THREE.MeshLambertMaterial({ color: 0xff8a00, emissive: 0x552d00 });
   const paint = mat(color), dark = mat(0x111111), light = mat(0xe0e0e0), metal = mat(0x777777);
   const group = (name, parent) => { const g = new THREE.Group(); g.name = name; parent.add(g); return g; };
   const mesh = (parent, geo, material, x, y, z, name = '') => {
@@ -133,6 +135,7 @@ export function makeCar({ color = 0x9a9a9a } = {}) {
     return { side, steer, spin, arm, spring, damper };
   });
 
+  let toeIn = 0;            // demonstration only, on the parked car
   function update(run) {
     object.position.set(run.X, 0, -run.Y);
     object.rotation.y = Math.atan2(run.hy, run.hx);
@@ -141,13 +144,80 @@ export function makeCar({ color = 0x9a9a9a } = {}) {
     wheels.forEach((w, i) => {
       const c = run.c[i];
       w.steer.position.y = R + c;
-      w.steer.rotation.y = run.angle[i];
+      w.steer.rotation.y = run.angle[i] + (i < 2 ? (i ? toeIn : -toeIn) : 0);
       w.spin.rotation.z = -run.s / R;
       w.arm.rotation.x = -w.side * Math.atan2(c, ARM);
       w.spring.scale.y = w.damper.scale.y = Math.max(0.2, 1 - c / 0.24);
     });
   }
-  return { object, update };
+
+  // ---- part picker: highlight, anchor, the change animation ----
+  const saved = new Map();
+  const meshes = name => { const out = []; object.getObjectByName(name).traverse(o => o.isMesh && out.push(o)); return out; };
+  function highlight(names) {
+    restore();
+    for (const name of names) {
+      const part = object.getObjectByName(name);
+      for (const o of [part, ...meshes(name)]) if (!saved.has(o)) saved.set(o, { material: o.material, y: o.position.y });
+      for (const o of meshes(name)) o.material = accent;
+    }
+  }
+  function restore() {
+    for (const [o, was] of saved) {
+      if (o.isMesh) o.material = was.material;
+      o.position.y = was.y; o.scale.set(1, 1, 1);
+    }
+    saved.clear();
+    toeIn = 0;
+  }
+  // k runs 0..1. Call after highlight.
+  function animate(name, anim, k) {
+    const e = k * k * (3 - 2 * k), part = object.getObjectByName(name);
+    if (anim === 'up') part.position.y = saved.get(part).y + 0.10 * e;
+    else if (anim === 'toeIn') toeIn = 8 * Math.PI / 180 * e;
+    else for (const o of meshes(name)) {
+      // the two thin dimensions are all but the longest
+      o.geometry.computeBoundingBox();
+      const size = o.geometry.boundingBox.getSize(new THREE.Vector3()).toArray(), long = size.indexOf(Math.max(...size));
+      const f = 1 + (anim === 'thick' ? 0.7 : -0.5) * e;
+      ['x', 'y', 'z'].forEach((axis, i) => { if (i !== long) o.scale[axis] = f; });
+    }
+  }
+  // Where a label points, in world space. side: which flank the camera is on (-1 left).
+  function anchor(name, side = -1) {
+    const [x, y, z] = {
+      rack: [a + 0.16, 0.36, 0.52], frontSprings: [a, 0.46, 0.40], rearSprings: [-b, 0.46, 0.40],
+      springs: [-b, 0.46, 0.40], dampers: [a - 0.14, 0.46, 0.40], frontBar: [a - 0.24, 0.50, 0.30],
+      rearBar: [-b - 0.2, 0.50, 0.30], body: [-0.25, 0.68, 0], frontWheels: [a, 0.58, CAR.track / 2]
+    }[name];
+    object.updateMatrixWorld(true);
+    return attitude.localToWorld(new THREE.Vector3(x, y, side * z));
+  }
+  return { object, update, highlight, restore, animate, anchor };
+}
+
+// Raised three-quarter view from the front left, backed off until the car nearly fills the width.
+export function questionPose(camera, run) {
+  const yaw = Math.atan2(run.hy, run.hx), turn = yaw + 0.66, rise = 0.66;
+  const centre = new THREE.Vector3(run.X + 0.16 * run.hx, 0.35, -(run.Y + 0.16 * run.hy));
+  const out = new THREE.Vector3(Math.cos(turn) * Math.cos(rise), Math.sin(rise), -Math.sin(turn) * Math.cos(rise));
+  const corners = [];
+  for (const f of [-1.9, 2.22]) for (const l of [-0.93, 0.93]) for (const y of [0, 0.75])
+    corners.push(new THREE.Vector3(run.X + f * run.hx - l * run.hy, y, -(run.Y + f * run.hy + l * run.hx)));
+  const probe = camera.clone();
+  let dist = 9;
+  for (let i = 0; i < 6; i++) {
+    probe.position.copy(out).multiplyScalar(dist).add(centre);
+    probe.lookAt(centre);
+    probe.updateMatrixWorld(true);
+    let wide = 0, high = 0;
+    for (const c of corners) {
+      const p = c.clone().project(probe);
+      wide = Math.max(wide, Math.abs(p.x)); high = Math.max(high, Math.abs(p.y));
+    }
+    dist *= Math.max(wide / 0.92, high / 0.6);
+  }
+  return { pos: out.multiplyScalar(dist).add(centre), look: centre };
 }
 
 // ---------- renderer and camera ----------
@@ -159,10 +229,13 @@ export function createView(canvas, road) {
   const sun = new THREE.DirectionalLight(0xffffff, 1.6);
   sun.position.set(-4, 10, 6);
   const car = makeCar();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.8), sun, buildWorld(road), car.object);
+  const ghostCar = makeCar({ ghost: true });
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.8), sun, buildWorld(road), car.object, ghostCar.object);
   const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 700);
+  const look = new THREE.Vector3();
+  let asking = null;          // the question view: { parked, from, fromLook, t }
 
-  function render(run, dt) {
+  function render(run, dt, ghost) {
     // Checked every frame: in-app toolbars resize the page without a reliable event.
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (w && h && (w !== width || h !== height)) {
@@ -173,21 +246,46 @@ export function createView(canvas, road) {
       camera.fov = h >= w ? 62 : 50;
       camera.updateProjectionMatrix();
     }
-    car.update(run);
-    // follow where the car is going, not where it points, so a dart or a spin shows as the car turning in the frame
-    const wx = run.hx * run.vx - run.hy * run.vy, wy = run.hy * run.vx + run.hx * run.vy;
-    const heading = wx * wx + wy * wy > 9 ? Math.atan2(wy, wx) : Math.atan2(run.hy, run.hx);
-    if (yaw === null) yaw = heading;
-    yaw += Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw)) * (1 - Math.exp(-dt / 0.25));
-    const fx = Math.cos(yaw), fz = -Math.sin(yaw), { x, z } = car.object.position;
-    camera.position.set(x - 6.5 * fx, 3.0, z - 6.5 * fz);
-    camera.lookAt(x + 9 * fx, 0, z + 9 * fz);
+    ghostCar.object.visible = !!ghost;
+    if (ghost) ghostCar.update(ghost);
+    if (asking) {
+      car.update(asking.parked);
+      asking.t = Math.min(1, asking.t + dt / 0.6);
+      const e = asking.t * asking.t * (3 - 2 * asking.t), to = questionPose(camera, asking.parked);
+      camera.position.lerpVectors(asking.from, to.pos, e);
+      look.lerpVectors(asking.fromLook, to.look, e);
+      camera.lookAt(look);
+    } else {
+      car.update(run);
+      // follow where the car is going, not where it points, so a dart or a spin shows as the car turning in the frame
+      const wx = run.hx * run.vx - run.hy * run.vy, wy = run.hy * run.vx + run.hx * run.vy;
+      const heading = wx * wx + wy * wy > 9 ? Math.atan2(wy, wx) : Math.atan2(run.hy, run.hx);
+      if (yaw === null) yaw = heading;
+      yaw += Math.atan2(Math.sin(heading - yaw), Math.cos(heading - yaw)) * (1 - Math.exp(-dt / 0.25));
+      const fx = Math.cos(yaw), fz = -Math.sin(yaw), { x, z } = car.object.position;
+      camera.position.set(x - 6.5 * fx, 3.0, z - 6.5 * fz);
+      look.set(x + 9 * fx, 0, z + 9 * fz);
+      camera.lookAt(look);
+    }
     renderer.render(scene, camera);
   }
 
   return {
     render,
-    reset() { yaw = null; },
+    reset() { yaw = null; asking = null; car.restore(); },
+    // Park the finished car flat with straight wheels, light up the candidate parts and move the camera round.
+    ask(run, names) {
+      const parked = { X: run.X, Y: run.Y, hx: run.hx, hy: run.hy, s: run.s, z: 0, roll: 0, pitch: 0, c: [0, 0, 0, 0], angle: [0, 0, 0, 0] };
+      asking = { parked, from: camera.position.clone(), fromLook: look.clone(), t: 0 };
+      car.highlight(names);
+    },
+    animatePart(name, anim, k) { car.animate(name, anim, k); },
+    // screen position of a part, in CSS pixels
+    partPoint(name) {
+      camera.updateMatrixWorld(true);
+      const p = car.anchor(name).project(camera);
+      return { x: (p.x + 1) / 2 * canvas.clientWidth, y: (1 - p.y) / 2 * canvas.clientHeight };
+    },
     lowerResolution() { if (ratio > 1) { ratio = Math.max(1, ratio - 0.25); width = 0; } },
     drawCalls: () => renderer.info.render.calls
   };

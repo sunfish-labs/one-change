@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as THREE from '../vendor/three.module.min.js';
+import { buildRoad, createRun, driverSteer, stateHash } from '../src/sim.js';
+import { FAULTS, setupFor } from '../src/faults.js';
+import { makeCar, questionPose } from '../src/view.js';
+import { replay, ticksAt, clipDistances, topView, buildClip } from '../src/clip.js';
+import { workbenchLink, diffText, resultLine, layoutLabels } from '../src/text.js';
+
+const road = buildRoad();
+const curves = JSON.parse(readFileSync(new URL('../data/curves.json', import.meta.url)));
+
+test('distance to tick: forward only, across a put-back, clamped at the end', () => {
+  const s = [0, 1, 2, 3, 2, 3, 4, 5];           // put back after tick 3
+  assert.deepEqual(ticksAt(s, [0, 2, 3, 3.5, 4, 99]), [0, 2, 3, 6, 6, 7]);
+  const d = clipDistances([0, -1, -2], 1.6);    // shorter than clipStart and running backwards
+  assert.ok(d.length === 240 && d.every((v, i) => !i || v > d[i - 1]));
+});
+
+test('a recording replays to the same run, and a clip can be built from it', () => {
+  for (const fault of FAULTS) {
+    const setup = setupFor(fault, null), run = createRun(road, curves, setup);
+    const rec = { steer: new Int8Array(10800), brake: new Uint8Array(10800), n: 0 };
+    while (!run.finished) {
+      rec.steer[rec.n] = driverSteer(road, run);
+      run.step(rec.steer[rec.n], false);
+      rec.n++;
+    }
+    assert.equal(stateHash(replay(road, curves, setup, rec).run), stateHash(run));
+    const clip = buildClip({ road, curves, fault, first: { setup, rec }, attempt: { setup, rec }, text: '' });
+    assert.ok(clip.halves[0].ticks.every(t => t < rec.n));
+  }
+  assert.ok(topView(road, 0, 180, 600, 10).xy(0, 1)[0] < 180, 'left of the road is left on screen');
+});
+
+test('workbench link keeps an existing query and hash', () => {
+  const tags = 'utm_source=onechange&utm_medium=game&utm_campaign=gate1&utm_content=rack';
+  assert.equal(workbenchLink('https://example.com/p', 'rack'), `https://example.com/p?${tags}`);
+  assert.equal(workbenchLink('https://example.com/p?a=1#h', 'rack'), `https://example.com/p?a=1&${tags}#h`);
+});
+
+test('result text', () => {
+  assert.equal(diffText(1000, 558), '1.84 s faster');
+  assert.equal(diffText(1000, 1101), '0.42 s slower');
+  assert.equal(resultLine(1, 2, 1000, 558), 'ONE CHANGE #1 🔧 2 of 3 · 1.84 s faster than broken');
+  assert.equal(resultLine(1, 2, 9, 9), 'ONE CHANGE #1 🔧 2 of 3 · same time as broken');
+});
+
+test('every part resolves, lights up, moves and restores; labels stay apart on screen', () => {
+  const parked = { X: 700, Y: 90, hx: 0, hy: 1, z: 0, roll: 0, pitch: 0, s: 0, c: [0, 0, 0, 0], angle: [0, 0, 0, 0] };
+  for (const [W, H] of [[375, 640], [414, 896], [844, 340]]) {
+    const camera = new THREE.PerspectiveCamera(H >= W ? 62 : 50, W / H, 0.3, 700);
+    const pose = questionPose(camera, parked);
+    camera.position.copy(pose.pos); camera.lookAt(pose.look); camera.updateMatrixWorld(true);
+    for (const car of [makeCar(), makeCar({ ghost: true })]) for (const fault of FAULTS) {
+      car.update(parked);
+      car.highlight(fault.parts.map(p => p.mesh));
+      for (const p of fault.parts) { car.animate(p.mesh, p.anim, 1); car.update(parked); }
+      const items = fault.parts.map(p => {
+        const v = car.anchor(p.mesh).project(camera);
+        assert.ok(Math.abs(v.x) < 1 && Math.abs(v.y) < 1, `${p.mesh} on screen at ${W}x${H}`);
+        return { x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H, w: 220, h: 56 };
+      });
+      assert.equal(new Set(items.map(i => Math.round(i.x) + ',' + Math.round(i.y))).size, 3, 'distinct anchors');
+      const boxes = layoutLabels(items, W, 80, H - 16).sort((a, b) => a.top - b.top);
+      boxes.forEach((b, i) => {
+        assert.ok(b.left >= 0 && b.left + 220 <= W && b.top >= 80 && b.top + 56 <= H - 16, 'on screen');
+        if (i) assert.ok(b.top >= boxes[i - 1].top + 56, 'no overlap');
+      });
+      car.restore();
+      car.object.traverse(o => { if (o.name === 'rack' || o.name === 'rearBar') assert.deepEqual(o.scale.toArray(), [1, 1, 1]); });
+    }
+  }
+});
