@@ -4,7 +4,7 @@ import { FAULTS, setupFor, faultIndex } from './faults.js';
 import { selfTest, EXPECTED } from './selftest.js';
 import { createView } from './view.js';
 import * as ui from './ui.js';
-import { diffText, resultLine } from './text.js';
+import { diffText, resultLine, verdict } from './text.js';
 import { log, events, checkReturn } from './log.js';
 
 const $ = id => document.getElementById(id);
@@ -20,6 +20,7 @@ let run, view, road, curves, fault, faultNo;
 const auto = new URLSearchParams(location.search).has('auto');
 let state = 'drive', recording, setup;
 let first = null;      // the first broken run { setup, rec, ticks }: never overwritten
+let best = null;       // quickest run of the fixed car, in ticks
 let ghost = null, part = null, changeT = 0, sessionOpen = false, resultSeen = false;
 const tried = [];      // part ids, in the order tried
 const played = [];     // one entry per run, for the session screen: which car, and how it went
@@ -118,10 +119,14 @@ function finish() {
   }
   enter('result');
   resultSeen = true;
-  if (part.right) log('solved');
+  const prevBest = best;
+  if (part.right) {
+    if (best === null) log('solved');
+    if (best === null || run.finishTick < best) best = run.finishTick;
+  }
   ui.showResult({
-    fault, part, changes: tried.length,
-    diff: diffText(first.ticks, run.finishTick),
+    fault, part,
+    ...verdict({ right: part.right, changes: tried.length, firstTicks: first.ticks, ticks: run.finishTick, prevBest }),
     clip: { road, curves, fault, first, attempt: { setup, rec: recording }, text: part.right ? diffText(first.ticks, run.finishTick) : 'Not fixed' },
     filename: `one-change-${faultNo}`,
     copyText: part.right ? resultLine(faultNo, tried.length, first.ticks, run.finishTick) : '',   // the result line is for a solve

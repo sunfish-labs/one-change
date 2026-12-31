@@ -6,7 +6,7 @@ import { buildRoad, createRun, driverSteer, stateHash } from '../src/sim.js';
 import { FAULTS, setupFor } from '../src/faults.js';
 import { makeCar, questionPose } from '../src/view.js';
 import { replay, ticksAt, clipDistances, topView, buildClip } from '../src/clip.js';
-import { workbenchLink, diffText, resultLine, layoutLabels } from '../src/text.js';
+import { workbenchLink, diffText, resultLine, verdict, layoutLabels } from '../src/text.js';
 
 const road = buildRoad();
 const curves = JSON.parse(readFileSync(new URL('../data/curves.json', import.meta.url)));
@@ -72,4 +72,13 @@ test('every part resolves, lights up, moves and restores; labels stay apart on s
       car.object.traverse(o => { if (o.name === 'rack' || o.name === 'rearBar') assert.deepEqual(o.scale.toArray(), [1, 1, 1]); });
     }
   }
+});
+
+test('the headline says what happened: not fixed, fixed, then only a quicker run is a new best', () => {
+  const v = (right, ticks, prevBest) => verdict({ right, changes: 2, firstTicks: 6000, ticks, prevBest });
+  assert.deepEqual(v(false, 5000, null), { head: 'Not fixed', meta: '4.17 s faster than your first run · Change 2 of 3' });
+  assert.deepEqual(v(true, 5400, null), { head: 'Fixed', meta: '2.50 s faster than your first run · Change 2 of 3' });
+  assert.deepEqual(v(true, 5280, 5400), { head: 'New best', meta: '22.00 s · 0.50 s faster than your best' });
+  assert.deepEqual(v(true, 5520, 5400), { head: 'No faster', meta: '23.00 s · 0.50 s slower than your best' });
+  assert.deepEqual(v(true, 5400, 5400), { head: 'No faster', meta: '22.50 s · same time as your best' });
 });

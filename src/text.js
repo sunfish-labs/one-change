@@ -9,6 +9,13 @@ export function diffText(firstTicks, ticks) {
   const { s, word } = gap(firstTicks, ticks);
   return s === '0.00' ? 'Same time' : `${s} s ${word}`;
 }
+// The result screen's headline and the line under it. prevBest is the quickest earlier run of the fixed car, or null.
+export function verdict({ right, changes, firstTicks, ticks, prevBest }) {
+  const lower = d => d === 'Same time' ? 'same time as' : d + ' than';
+  if (!right) return { head: 'Not fixed', meta: `${lower(diffText(firstTicks, ticks))} your first run · Change ${changes} of 3` };
+  if (prevBest == null) return { head: 'Fixed', meta: `${lower(diffText(firstTicks, ticks))} your first run · Change ${changes} of 3` };
+  return { head: ticks < prevBest ? 'New best' : 'No faster', meta: `${(ticks / HZ).toFixed(2)} s · ${lower(diffText(prevBest, ticks))} your best` };
+}
 export function resultLine(n, changes, firstTicks, ticks) {
   const d = diffText(firstTicks, ticks);
   return `ONE CHANGE #${n} 🔧 ${changes} of 3 · ${d === 'Same time' ? 'same time as' : d + ' than'} broken`;

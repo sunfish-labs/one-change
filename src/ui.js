@@ -64,22 +64,26 @@ export function choose(id) {
   }
 }
 
-export function showResult({ fault, part, changes, diff, clip, filename, copyText, onTry, onAgain, onSession }) {
+// One screen, top to bottom: the verdict, the evidence (clip, and why it worked), share, the one main button, the quiet offer.
+export function showResult({ fault, part, head, meta, clip, filename, copyText, onTry, onAgain, onSession }) {
   clear();
   const panel = $('panel');
   $('result').hidden = false;
   panel.scrollTop = 0;
   $('corner').onclick = onSession;
   // The verdict leads. A practised second run is seconds faster whatever was changed, so the time alone reads as a win.
-  el('h1', panel, part.right ? 'Fixed' : 'Not fixed');
-  el('p', panel, `${diff === 'Same time' ? 'Same time as' : diff + ' than'} your first run · Change ${changes} of 3`, 'count');
-  el('p', panel, part.after);
-  if (!part.right && changes < 3) el('button', panel, 'Try another part', 'big').onclick = onTry;
-  stopClip = mountClip(el('div', panel, '', 'clip'), clip, { filename, copyText, onShared: how => log('shared', how) });
-  if (!part.right) return;
-  for (const line of [...fault.why, fault.exaggerated]) el('p', panel, line, 'small');
-  offer(panel, fault.id);
-  el('button', panel, 'Drive again', 'big').onclick = onAgain;
+  el('h1', panel, head);
+  el('p', panel, meta, 'count');
+  el('p', panel, part.after, 'after');
+  const mid = el('div', panel, '', 'mid'), clipBox = el('div', mid, '', 'clip');
+  if (part.right) {
+    const side = el('div', mid, '', 'side');
+    for (const line of [...fault.why, fault.exaggerated]) el('p', side, line);
+  }
+  stopClip = mountClip(clipBox, clip, { filename, copyText, actions: el('div', panel, '', 'row'), onShared: how => log('shared', how) });
+  const main = el('button', panel, part.right ? 'Drive again' : 'Try another part', 'big');
+  main.onclick = part.right ? onAgain : onTry;
+  if (part.right) offer(panel, fault.id);
 }
 
 function offer(panel, faultId) {
@@ -88,7 +92,7 @@ function offer(panel, faultId) {
   const close = el('button', box, '×', 'close');
   close.setAttribute('aria-label', 'Dismiss');
   close.onclick = () => { offerClosed = true; box.remove(); };
-  if (EMAIL_ENDPOINT) emailChoice(el('div', box), faultId);
+  if (EMAIL_ENDPOINT) emailChoice(el('div', box, '', 'email'), faultId);
   if (WORKBENCH_URL) {
     const a = el('a', box, 'See the real suspension behind this');
     a.href = workbenchLink(WORKBENCH_URL, faultId);
@@ -107,9 +111,11 @@ function emailChoice(box, faultId) {
   el('button', box, 'Get tomorrow’s car', 'quiet').onclick = () => {
     log('offer_clicked', 'email');
     box.textContent = '';
+    box.classList.add('open');
     const form = el('form', box), input = el('input', form);
     input.type = 'email'; input.autocomplete = 'email'; input.inputMode = 'email'; input.required = true;
     input.setAttribute('aria-label', 'Email');
+    input.placeholder = 'Email';
     const send = el('button', form, 'Send', 'quiet');
     el('p', box, 'This is the only thing the game ever asks for.', 'small');
     const status = el('p', box, '', 'small');

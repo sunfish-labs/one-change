@@ -300,13 +300,12 @@ async function encode(job, clip, canvas, restart) {
 }
 
 // Fills `el` with the looping replay, then the save buttons once a file exists. Returns a cancel function.
-export function mountClip(el, args, { filename, copyText, onShared }) {
+export function mountClip(el, args, { filename, copyText, onShared, actions }) {
   const job = { cancel: false };
   let url = null, start = performance.now(), shown = -1;
   const make = (tag, text, parent = el) => { const n = document.createElement(tag); n.textContent = text; parent.appendChild(n); return n; };
-  const canvas = make('canvas', ''), status = make('p', 'Making your clip…'), row = make('div', '');
+  const canvas = make('canvas', ''), row = actions, status = make('span', 'Making your clip…', row);
   canvas.width = W; canvas.height = H;
-  row.className = 'row';
 
   // after the panel has painted
   setTimeout(async () => {
@@ -336,11 +335,11 @@ export function mountClip(el, args, { filename, copyText, onShared }) {
     if (/Instagram/.test(navigator.userAgent) && /iPhone|iPad/.test(navigator.userAgent)) save.hidden = true;
     save.onclick = () => onShared('save');
     if (!copyText) return;
-    const copy = make('button', 'Copy result', el);
+    const copy = make('button', 'Copy result', row);
     copy.className = 'quiet';
     copy.onclick = () => {
       onShared('copy');
-      const byHand = () => { const t = make('p', copyText); t.className = 'select'; };
+      const byHand = () => { copy.remove(); const t = make('span', copyText, row); t.className = 'select'; };
       try { navigator.clipboard.writeText(copyText).then(() => { copy.textContent = 'Copied'; }, byHand); }
       catch (e) { byHand(); }
     };
