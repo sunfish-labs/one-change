@@ -119,7 +119,7 @@ function emailChoice(box, faultId) {
       send.disabled = true;
       try {
         // A plain form post: no custom headers, so the browser sends it cross-site without asking the server first.
-        const res = await fetch(EMAIL_ENDPOINT, { method: 'POST', body: new URLSearchParams({ 'form-name': 'one-change', email: input.value, source: 'onechange', fault: faultId }) });
+        const res = await fetch(EMAIL_ENDPOINT, { method: 'POST', body: new URLSearchParams({ 'form-name': 'one-change', email: input.value, utm_source: 'onechange', fault: faultId }) });
         if (!res.ok) throw new Error(res.status);
         log('email_joined');
         box.textContent = 'Done. See you tomorrow.';
