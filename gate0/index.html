@@ -6,29 +6,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ONE CHANGE · Gate 0 clip test</title>
 <style>
-body{margin:0;padding:10px;background:#111;color:#eee;font:15px -apple-system,system-ui,Roboto,sans-serif}
-h1{font-size:15px;margin:0 0 8px}
-#cv{display:block;margin:0 auto;height:45vh;width:25.3125vh;max-width:100%;background:#333}
-button,select{font:inherit;color:#fff;background:#2b5fd9;border:0;border-radius:8px;min-height:48px}
-button:disabled{background:#333;color:#777}
-.big,select,textarea{display:block;width:100%;margin:8px 0;box-sizing:border-box}
-select{background:#333;padding:0 8px}
-.ask{display:none;margin:0 0 14px}
-.ask div{display:flex;gap:4px;margin-top:4px}
-.ask div button{flex:1;background:#444;padding:0}
-.ask div button.on{background:#1a8a4a}
-small{color:#aaa}
-#vid{display:none;width:100%;max-height:60vh;background:#000}
-#report{background:#000;color:#fff;font:10px/1.3 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;padding:6px;margin:8px 0}
-textarea{display:none;height:200px}
-select,textarea{font-size:16px}
+body{margin:0;padding:8px 12px;background:#111;color:#eee;font:17px/1.3 -apple-system,system-ui,Roboto,sans-serif;text-align:center}
+#where{font-weight:bold;font-size:15px;margin:0 0 6px}
+#cv{display:block;margin:0 auto;height:22vh;width:12.375vh;background:#333}
+button{font:inherit;color:#fff;background:#2b5fd9;border:0;border-radius:8px;min-height:56px}
+p{margin:8px 0}
+#title{font-weight:bold;font-size:20px;margin:8px 0 0}
+.big{display:block;width:100%;margin:8px 0}
+.row{display:flex;gap:6px}
+.row button{flex:1;padding:0;background:#444}
+.row .yes{background:#1a8a4a}
+.link{background:none;color:#8ab4ff;text-decoration:underline;font-size:15px;min-height:40px}
+#said{color:#aaa;font-size:13px;word-break:break-word}
+#vid{margin:0 auto 8px;max-width:100%;height:30vh;background:#000}
+.state,#title,#vid,#report,#copy,#ta{display:none}
+#verdict{font-weight:bold;font-size:20px;color:#ff6b6b}
+#verdict.pass{color:#4ade80}
+#report{background:#000;color:#fff;font:10px/1.3 ui-monospace,Menlo,monospace;text-align:left;white-space:pre-wrap;word-break:break-all;padding:6px;margin:8px 0}
+#ta{width:100%;height:150px;box-sizing:border-box;font-size:16px}
 </style>
 <script>
 window.errs = [];
 function noteError(m) {
   window.errs.push(String(m).slice(0, 200));
   if (window.render) window.render();
-  else { var r = document.getElementById('report'); if (r) r.textContent = window.errs.join('\n'); }
+  else { var r = document.getElementById('report'); if (r) { r.style.display = 'block'; r.textContent = window.errs.join('\n'); } }
 }
 window.onerror = function (m, src, line) { noteError(m + ' @' + line); };
 window.addEventListener('unhandledrejection', function (e) {
@@ -37,24 +39,40 @@ window.addEventListener('unhandledrejection', function (e) {
 </script>
 </head>
 <body>
-<h1>ONE CHANGE · Gate 0 clip test</h1>
+<p id="where">Running in: …</p>
 <canvas id="cv" width="720" height="1280"></canvas>
-<p id="status">Starting…</p>
 
-<small>Count every tap, starting with the button here and including taps in the share sheet.</small>
-<button class="big path" id="p1" disabled>1. Share video</button><div class="ask" id="a1"></div>
-<button class="big path" id="p2" disabled>2. Share video + text</button><div class="ask" id="a2"></div>
-<button class="big path" id="p3" disabled>3. Download</button><div class="ask" id="a3"></div>
-<button class="big path" id="p4" disabled>4. Play here (long-press to save)</button>
+<p id="title"></p>
+<div class="state" id="making" style="display:block"><p>Making the clip… about 5 seconds.</p></div>
+<div class="state" id="act">
+<p id="instr"></p>
+<button class="big" id="go"></button>
+</div>
+<div class="state" id="ask">
+<p>Did the video get saved on this phone or sent to someone?</p>
+<p id="said"></p>
+<p id="hold" style="display:none">Press and hold on the video below. If a menu offers to save it, tap that.</p>
 <video id="vid" controls playsinline muted loop></video>
-<div class="ask" id="a4"></div>
-
-<label>Clip used by the buttons<select id="pick" disabled></select></label>
+<div class="row"><button class="yes" id="yes">Yes</button><button id="no">No</button></div>
+<button class="link" id="again">Try the button again</button>
+</div>
+<div class="state" id="taps">
+<p>How many taps did it take? Count the blue button and every tap after it.</p>
+<div class="row"><button data-taps="1">1</button><button data-taps="2">2</button><button data-taps="3">3</button><button data-taps="4+">4 or more</button></div>
+</div>
+<div class="state" id="skip">
+<p id="skiptext"></p>
+<button class="big" id="next">Next</button>
+</div>
+<div class="state" id="done">
+<p id="title2"><b>Finished. Take a screenshot of this screen and send it.</b></p>
+<p id="verdict"></p>
+</div>
 
 <pre id="report"></pre>
-<button class="big" id="copy">Copy report</button>
 <textarea id="ta" readonly></textarea>
-<p>Screenshot this block and send it back.</p>
+<button class="big" id="copy">Copy report</button>
+<button class="link" id="more">Show details</button>
 
 <script src="mp4-muxer.min.js"></script>
 <script>
@@ -123,8 +141,9 @@ var clips = {};          // id -> {blob, file, url, name, mime}
 var chosen = null;       // id in use
 var auto = null;         // first success in A, B, C order
 var canShareFiles = '-';
-var paths = {};          // "n clip" -> {result, taps}
-var last = {};           // n -> key of the latest press
+var paths = {};          // "n name" -> {result, taps}
+var step = 1;
+var verdict = '-';
 var started = new Date().toISOString();
 
 var PB = ['video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4'];
@@ -139,9 +158,12 @@ window.render = function () {
     var p = paths[k];
     lines.push(k + ': ' + p.result + ' | taps=' + (p.taps || '?'));
   });
+  lines.push('verdict=' + verdict);
   window.errs.forEach(function (e) { lines.push('! ' + e); });
   lines.push('UA ' + navigator.userAgent);
   $('report').textContent = lines.join('\n');
+  var cur = paths[step + ' ' + NAMES[step]];
+  $('said').textContent = cur ? 'Browser said: ' + cur.result : '';
 };
 
 function probe() {
@@ -152,6 +174,7 @@ function probe() {
   else if (/Android/.test(ua)) { m = ua.match(/Android (\d+(\.\d+)*)/); os = 'Android ' + (m ? m[1] : '?'); }
   else if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) os = 'iOS (desktop UA)';
   TAG = box + ' ' + os;
+  $('where').textContent = 'Running in: ' + (box === 'browser' ? 'Browser' : box) + ' · ' + os;
   probes.push('in=' + box + ' os=' + os);
   probes.push('secure=' + yn(window.isSecureContext) + ' proto=' + location.protocol + ' dpr=' + window.devicePixelRatio + ' scr=' + screen.width + 'x' + screen.height);
   probes.push('VEnc=' + typeof window.VideoEncoder + ' VFrame=' + typeof window.VideoFrame);
@@ -303,7 +326,7 @@ async function run(id, fn, ms) {
   var job = { info: '', cancel: false };
   var t0 = performance.now();
   enc[id] = 'running';
-  setStatus(); render();
+  render();
   function took() { return Math.round(performance.now() - t0) + 'ms'; }
   try {
     var work = fn(job);
@@ -318,15 +341,7 @@ async function run(id, fn, ms) {
   } catch (e) {
     enc[id] = 'FAIL ' + took() + ' ' + errText(e) + (job.info ? ' | ' + job.info : '');
   }
-  setStatus(); render();
-}
-
-function setStatus(final) {
-  var s = ['A', 'B', 'C'].map(function (k) { return k + ' ' + enc[k].split(' ')[0]; }).join(' · ');
-  if (chosen) s += ' — using ' + chosen + ', ' + (clips[chosen].blob.size / 1e6).toFixed(2) + ' MB';
-  else if (final) s += ' — no clip could be made';
-  else s += ' — wait, keep this page open (about 20 s)';
-  $('status').textContent = s;
+  render();
 }
 
 function choose(id) {
@@ -334,29 +349,71 @@ function choose(id) {
   var clip = clips[id];
   canShareFiles = typeof navigator.canShare !== 'function' ? 'no canShare' :
     !clip.file ? 'no File' : attempt(function () { return yn(navigator.canShare({ files: [clip.file] })); });
-  $('vid').style.display = 'none';
-  $('vid').removeAttribute('src');
-  setStatus(); render();
+  render();
 }
 
-// ---------- save paths (no await before navigator.share) ----------
+// ---------- the guide: one state visible at a time ----------
 var NAMES = { 1: 'share', 2: 'share+text', 3: 'download', 4: 'play' };
+var STEPS = {
+  1: ['Share video', 'Tap the blue button. A share menu should open. Use it to save the video or send it to someone.'],
+  2: ['Share video with caption', 'Same again, this time with a caption attached.'],
+  3: ['Download video', 'Tap the blue button. The video should download to this phone.'],
+  4: ['Show video', 'Tap the blue button, then press and hold on the video that appears. If a menu offers to save it, tap that.']
+};
+
+function state(name) {
+  ['making', 'act', 'ask', 'taps', 'skip', 'done'].forEach(function (s) { $(s).style.display = s === name ? 'block' : 'none'; });
+  $('title').style.display = name === 'making' || name === 'done' ? 'none' : 'block';
+  // The step 4 video needs the room, and Finished must fit one screenshot.
+  var video = name === 'ask' && step === 4;
+  $('vid').style.display = $('hold').style.display = video ? 'block' : 'none';
+  if (!video) $('vid').pause();
+  $('cv').style.display = video || name === 'done' ? 'none' : 'block';
+  window.scrollTo(0, 0);
+}
+
+// Survive a reload mid-run: some in-app browsers navigate to the file on Download instead of saving it.
+function save(pending) {
+  try { sessionStorage.setItem('oc0', JSON.stringify({ step: step, pending: pending, paths: paths })); } catch (e) {}
+}
+
+function entry(n) {
+  var key = n + ' ' + NAMES[n];
+  return paths[key] = paths[key] || { result: '', taps: '' };
+}
+
+function go(n) {
+  if (n > 4) return finish();
+  step = n;
+  $('title').textContent = 'Step ' + n + ' of 4';
+  if (n < 3 && (typeof navigator.share !== 'function' || !clips[chosen].file)) {
+    var rec = entry(n);
+    rec.result = typeof navigator.share !== 'function' ? 'no navigator.share' : 'no File object';
+    rec.taps = 'n/a';
+    $('title').textContent = '';
+    $('skiptext').textContent = 'Step ' + n + ' of 4: sharing is not available in this browser. Skipped.';
+    state('skip');
+  } else {
+    $('instr').textContent = STEPS[n][1];
+    $('go').textContent = STEPS[n][0];
+    state('act');
+  }
+  save(false);
+  render();
+}
+
+// No await before navigator.share: it needs the tap.
 function press(n) {
-  var id = chosen, clip = clips[id], key = n + ' ' + NAMES[n] + ' [' + id + ']';
-  var rec = paths[key] = paths[key] || { result: '', taps: '' };
-  last[n] = key;
+  var clip = clips[chosen], rec = entry(n);
   function log(text) { rec.result = text; render(); }
+  save(true);
   try {
     if (n < 3) {
-      if (typeof navigator.share !== 'function') log('no navigator.share');
-      else if (!clip.file) log('no File object');
-      else {
-        var data = { files: [clip.file] };
-        if (n === 2) data.text = SHARE_TEXT;
-        var p = navigator.share(data);
-        log('called, pending');
-        p.then(function () { log('resolved'); }, function (e) { log((e && e.name === 'AbortError' ? 'sheet opened, user cancelled: ' : 'rejected ') + errText(e)); });
-      }
+      var data = { files: [clip.file] };
+      if (n === 2) data.text = SHARE_TEXT;
+      var p = navigator.share(data);
+      log('called, pending');
+      p.then(function () { log('resolved'); }, function (e) { log((e && e.name === 'AbortError' ? 'sheet opened, user cancelled: ' : 'rejected ') + errText(e)); });
     } else if (n === 3) {
       var a = document.createElement('a');
       a.href = clip.url; a.download = clip.name;
@@ -366,27 +423,37 @@ function press(n) {
       var v = $('vid');
       v.onloadedmetadata = function () { log('metadata dur=' + v.duration + ' ' + v.videoWidth + 'x' + v.videoHeight); };
       v.onerror = function () { log('video error code=' + (v.error && v.error.code)); };
-      v.style.display = 'block';
       v.src = clip.url;
       log('triggered');
       var pl = v.play();
       if (pl) pl.catch(function () {});
     }
   } catch (e) { log('threw ' + errText(e)); }
-  showAsk(n);
+  state('ask');
 }
 
-function showAsk(n) {
-  var box = $('a' + n);
-  box.style.display = 'block';
-  box.innerHTML = '<small>Did the video get saved on this phone (Photos, Gallery or Downloads) or sent to someone?</small><div></div>';
-  ['1 tap', '2 taps', '3 taps', '4+ taps', 'No'].forEach(function (label) {
-    var b = document.createElement('button');
-    b.textContent = label;
-    if (paths[last[n]].taps === label) b.className = 'on';
-    b.onclick = function () { paths[last[n]].taps = label; showAsk(n); render(); };
-    box.lastChild.appendChild(b);
+function answer(taps) {
+  entry(step).taps = taps;
+  go(step + 1);
+}
+
+function finish() {
+  step = 5; save(false);
+  var best = null;
+  [1, 2, 3, 4].forEach(function (n) {
+    var rec = paths[n + ' ' + NAMES[n]], t = rec && Number(rec.taps);
+    if (t >= 1 && t <= 3 && (!best || t < best.taps)) best = { name: STEPS[n][0], taps: t };
   });
+  verdict = !chosen ? 'FAIL: this browser could not make a clip' :
+    best ? 'PASS: ' + best.name + ' worked in ' + best.taps + (best.taps === 1 ? ' tap' : ' taps') :
+    'FAIL: nothing worked in 3 taps or fewer';
+  $('verdict').textContent = verdict;
+  $('verdict').className = best ? 'pass' : '';
+  $('report').style.display = 'block';
+  $('copy').style.display = 'block';
+  $('more').textContent = 'Start over';
+  state('done');
+  render();
 }
 
 $('copy').onclick = function () {
@@ -400,29 +467,50 @@ $('copy').onclick = function () {
     navigator.clipboard.writeText(text).then(function () { $('copy').textContent = 'Copied'; }, byHand);
   } catch (e) { byHand(); }
 };
-[1, 2, 3, 4].forEach(function (n) { $('p' + n).onclick = function () { press(n); }; });
-$('pick').onchange = function () { choose($('pick').value); };
+$('go').onclick = function () { press(step); };
+$('yes').onclick = function () { state('taps'); };
+$('no').onclick = function () { answer('No'); };
+$('again').onclick = function () { state('act'); };
+$('next').onclick = function () { go(step + 1); };
+[].forEach.call(document.querySelectorAll('[data-taps]'), function (b) {
+  b.onclick = function () { answer(b.getAttribute('data-taps')); };
+});
+$('more').onclick = function () {
+  if (verdict !== '-') { try { sessionStorage.removeItem('oc0'); } catch (e) {} return location.reload(); }
+  var open = $('report').style.display !== 'block';
+  $('report').style.display = $('copy').style.display = open ? 'block' : 'none';
+  if (!open) $('ta').style.display = 'none';
+  $('more').textContent = open ? 'Hide details' : 'Show details';
+};
 
 async function main() {
   try { probe(); } catch (e) { noteError('probe ' + errText(e)); }
   render();
   try { play(); } catch (e) { noteError('playback ' + errText(e)); }
-  // One at a time so they don't skew each other's result.
+  // MediaRecorder is only the fallback; stop at the first encoder that works.
   await run('A', webCodecs, 30000);
-  await run('B', function (job) { return record(job, PB); });
-  await run('C', function (job) { return record(job, PC); });
-  // Buttons unlock only now: a share sheet opened mid-recording would spoil B and C.
-  var ids = Object.keys(clips).sort();
-  if (!ids.length) { setStatus(true); return; }
-  ids.forEach(function (id) {
-    var o = document.createElement('option');
-    o.value = id;
-    o.textContent = id + ' · ' + clips[id].name + ' · ' + (clips[id].blob.size / 1e6).toFixed(2) + ' MB';
-    $('pick').appendChild(o);
-  });
-  $('pick').disabled = false;
+  if (clips.A) enc.B = enc.C = 'skipped (A ok)';
+  else {
+    await run('B', function (job) { return record(job, PB); });
+    if (clips.B) enc.C = 'skipped (B ok)';
+    else await run('C', function (job) { return record(job, PC); });
+  }
+  if (!auto) return finish();
   choose(auto);
-  [1, 2, 3, 4].forEach(function (n) { $('p' + n).disabled = false; });
+  var saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem('oc0')); } catch (e) {}
+  if (saved && saved.paths && saved.step) {
+    paths = saved.paths;
+    if (saved.pending && saved.step < 4) {   // reloaded after a press: ask about it, don't repeat it
+      step = saved.step;
+      $('title').textContent = 'Step ' + step + ' of 4';
+      entry(step).result += ' (page reloaded)';
+      state('ask'); render();
+      return;
+    }
+    return go(saved.step);
+  }
+  go(1);
 }
 main();
 </script>
