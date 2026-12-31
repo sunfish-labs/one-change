@@ -70,8 +70,9 @@ export function showResult({ fault, part, changes, diff, clip, filename, copyTex
   $('result').hidden = false;
   panel.scrollTop = 0;
   $('corner').onclick = onSession;
-  el('h1', panel, diff);
-  el('p', panel, `Change ${changes} of 3`, 'count');
+  // The verdict leads. A practised second run is seconds faster whatever was changed, so the time alone reads as a win.
+  el('h1', panel, part.right ? 'Fixed' : 'Not fixed');
+  el('p', panel, `${diff === 'Same time' ? 'Same time as' : diff + ' than'} your first run · Change ${changes} of 3`, 'count');
   el('p', panel, part.after);
   if (!part.right && changes < 3) el('button', panel, 'Try another part', 'big').onclick = onTry;
   stopClip = mountClip(el('div', panel, '', 'clip'), clip, { filename, copyText, onShared: how => log('shared', how) });

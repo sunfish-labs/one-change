@@ -122,9 +122,9 @@ function finish() {
   ui.showResult({
     fault, part, changes: tried.length,
     diff: diffText(first.ticks, run.finishTick),
-    clip: { road, curves, fault, first, attempt: { setup, rec: recording }, text: diffText(first.ticks, run.finishTick) },
+    clip: { road, curves, fault, first, attempt: { setup, rec: recording }, text: part.right ? diffText(first.ticks, run.finishTick) : 'Not fixed' },
     filename: `one-change-${faultNo}`,
-    copyText: resultLine(faultNo, tried.length, first.ticks, run.finishTick),
+    copyText: part.right ? resultLine(faultNo, tried.length, first.ticks, run.finishTick) : '',   // the result line is for a solve
     onTry: ask,
     onAgain: () => { log('played_again'); drive(setup); },   // only a free choice to drive again counts, not trying another part
     onSession: openSession
