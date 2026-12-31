@@ -2,7 +2,7 @@
 import { buildRoad, createRun, driverSteer, stateHash } from './sim.js';
 import { FAULTS, setupFor } from './faults.js';
 
-export const EXPECTED = '976a746f';
+export const EXPECTED = 'b8190906';
 
 export function selfTest(curves) {
   const road = buildRoad();

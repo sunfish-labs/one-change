@@ -1,6 +1,6 @@
 {
  "_note": "AUTHORED stand-in curves, not from a suspension solver. Replace with the solver export: same keys, any number of points, travel ascending. Travel in mm (bump positive). Toe in degrees (toe-in positive). Camber in degrees (top of wheel leaning inboard is negative).",
- "_exaggeration": "rackLow toe change is 0.12 deg/mm, about three times a badly bump-steering real car, so the dart reads on a phone.",
+ "_exaggeration": "rackLow toe change is 0.16 deg/mm, about four times a badly bump-steering real car, so the dart reads on a phone.",
  "travel_mm": [
   -50,
   -40,
@@ -17,17 +17,17 @@
  "front": {
   "toe_deg": {
    "rackLow": [
-    -6.0,
+    -8.0,
+    -6.4,
     -4.8,
-    -3.6,
-    -2.4,
-    -1.2,
+    -3.2,
+    -1.6,
     0.0,
-    1.2,
-    2.4,
-    3.6,
+    1.6,
+    3.2,
     4.8,
-    6.0
+    6.4,
+    8.0
    ],
    "rackCorrect": [
     -0.1,

@@ -21,7 +21,7 @@ export const CAR = {
   power: 62000, driveMax: 4200,               // W, N
   drag: 0.85, roll: 120,                      // N per (m/s)^2, N
   kStop: 300000,                              // bump stop, N/m
-  v0: 26, lockA: 0.03, lockB: 2                                      // m/s: the link opens on a car already rolling
+  v0: 20, lockA: 0.03, lockB: 2                                      // m/s: the link opens on a car already rolling
 };
 
 // The well set up car. A fault is this plus overrides; a part change is more overrides on top.
@@ -50,7 +50,7 @@ export const KNOTS = [
 // plank and the other is not. Each row is shifted one plank sideways from the last.
 export const PLANKS = { rows: [66, 88, 110, 366, 391, 416], len: 9, ramp: 3, width: 1.5, height: 0.06 };
 // Full-width washboard running into the first bend.
-export const RIPPLES = { s0: 132, s1: 180, wave: 6, height: 0.046 };
+export const RIPPLES = { s0: 132, s1: 180, wave: 6, height: 0.05 };
 export const FINISH = 766;
 
 function curvatureAt(s) {

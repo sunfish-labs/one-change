@@ -25,12 +25,12 @@ export const FAULTS = [
     ],
     why: ['The steering rack sat too low, so its tie rods swung on a different arc from the suspension arms.',
       'Every time a wheel moved up or down, the tie rod steered it. Raising the rack lines the arcs up.'],
-    exaggerated: 'Shown about three times stronger than a badly set up real car, so you can see it on a phone.'
+    exaggerated: 'Shown about four times stronger than a badly set up real car, so you can see it on a phone.'
   },
   {
     id: 'rebound',
     question: 'It sank lower on every ripple, then slid wide. What would you change?',
-    setup: { rebF: 20000, rebR: 20000 },
+    setup: { rebF: 26000, rebR: 26000 },
     clipStart: 3.2,
     parts: [
       { id: 'dampers', label: 'Dampers', action: 'Let them spring back faster', mesh: 'dampers', anim: 'thin', right: true,
@@ -45,7 +45,7 @@ export const FAULTS = [
     ],
     why: ['The dampers let each wheel move up fast but back down slowly.',
       'Over a row of ripples the wheels never got back down in time, so the car ratcheted itself onto its bump stops.'],
-    exaggerated: 'Shown with about six times normal rebound damping, more than a real mistake would usually be.'
+    exaggerated: 'Shown with about eight times normal rebound damping, more than a real mistake would usually be.'
   },
   {
     id: 'rearbar',
