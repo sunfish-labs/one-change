@@ -43,3 +43,20 @@ test('car', () => {
   assert.ok(at('wheel0').y < at('wheel2').y, 'pitch > 0 puts the nose down');
   assert.ok(at('wheel0').z < -1 && at('wheel0').x < 0, 'heading +Y: nose to -z, left to -x');
 });
+
+test('every part animation used by a fault moves its mesh and restores it', () => {
+  const car = makeCar();
+  const state = () => { const out = []; car.object.traverse(o => out.push(o.position.y, ...o.scale.toArray())); return out; };
+  for (const { mesh, anim } of FAULTS.flatMap(f => f.parts)) {
+    const before = state();
+    car.highlight([mesh]);
+    car.animate(mesh, anim, 1);
+    if (anim === 'toeIn') car.update({ X: 0, Y: 0, hx: 1, hy: 0, z: 0, roll: 0, pitch: 0, s: 0, c: [0, 0, 0, 0], angle: [0, 0, 0, 0] });
+    else assert.notDeepStrictEqual(state(), before, `${mesh} ${anim}`);
+    if (anim === 'thin' || anim === 'thick') car.object.getObjectByName(mesh).traverse(o => {
+      if (o.isMesh) assert.equal(Math.min(...o.scale.toArray()) < 1, anim === 'thin', `${mesh} ${anim}`);
+    });
+    car.restore();
+    if (anim !== 'toeIn') assert.deepStrictEqual(state(), before, `${mesh} restored`);
+  }
+});

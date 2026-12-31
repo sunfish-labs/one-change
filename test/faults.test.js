@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { buildRoad, createRun, driverSteer, stateHash, HZ, RIPPLES } from '../src/sim.js';
-import { FAULTS, RIVAL, setupFor } from '../src/faults.js';
+import { FAULTS, RIVAL, RIVAL_LEAD, setupFor } from '../src/faults.js';
 import { selfTest, EXPECTED } from '../src/selftest.js';
 
 const curves = JSON.parse(fs.readFileSync(new URL('../data/curves.json', import.meta.url)));
@@ -140,6 +140,7 @@ test('with a wobbly thumb (20 different drives each): good and right-fix cars ne
 
 test('the rival is a clean, catchable lap: never lost, about 25 s, and no broken car can beat it even with the robot driving', () => {
   const rival = drive(RIVAL);
+  rival.time -= RIVAL_LEAD / HZ;   // it starts up the road, so on the player's clock it finishes this much sooner
   assert.equal(rival.off, 0);
   assert.ok(rival.slip < 0.25);
   assert.ok(rival.time > 24.5 && rival.time < 25.5, 'rival time ' + rival.time);

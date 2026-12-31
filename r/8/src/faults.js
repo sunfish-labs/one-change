@@ -4,6 +4,8 @@
 //   mesh: rack | frontSprings | rearSprings | springs | dampers | frontBar | rearBar | body | frontWheels
 //   anim: up | thick | thin | toeIn
 // Numbers here are tuned in the model's tests (test/faults.test.js). Text is shown to players as written.
+// Every wrong part must visibly fail (the car is lost in at least 5 of 20 wobbly drives), or "Not fixed" would be unfair.
+// A change that half-works in real life (stiffer front springs for bump steer, a stiffer front bar for a stiff rear bar) is not offered.
 // The checkable source for each fault is kept with the gate report, not shipped.
 
 export const FAULTS = [
@@ -16,16 +18,16 @@ export const FAULTS = [
       { id: 'rack', label: 'Steering rack', action: 'Raise it', mesh: 'rack', anim: 'up', right: true,
         change: { frontToe: 'rackCorrect' },
         after: 'Straight over the bumps. The wheels stopped steering themselves.' },
-      { id: 'frontSprings', label: 'Front springs', action: 'Stiffer', mesh: 'frontSprings', anim: 'thick', right: false,
-        change: { kF: 62000 },
-        after: 'Less dart, because the wheels move less. But now the front skips over bumps and runs wide.' },
+      { id: 'frontSprings', label: 'Front springs', action: 'Softer', mesh: 'frontSprings', anim: 'thin', right: false,
+        change: { kF: 16000 },
+        after: 'Worse. Softer springs let the wheels move further, and every bit of movement steers them.' },
       { id: 'toe', label: 'Front wheels', action: 'Point them in', mesh: 'frontWheels', anim: 'toeIn', right: false,
         change: { staticToeF: 1.2 },
         after: 'Still darts, because every bump still steers the wheels. And now the tires scrub sideways all the time, so it is slower.' }
     ],
     why: ['The steering rack sat too low, so its tie rods swung on a different arc from the suspension arms.',
       'Every time a wheel moved up or down, the tie rod steered it. Raising the rack lines the arcs up.'],
-    exaggerated: 'Shown about four times stronger than a badly set up real car, so you can see it on a phone.'
+    exaggerated: 'Shown about five times stronger than a badly set up real car, so you can see it on a phone.'
   },
   {
     id: 'rebound',
@@ -56,9 +58,9 @@ export const FAULTS = [
       { id: 'rearBar', label: 'Rear anti-roll bar', action: 'Softer', mesh: 'rearBar', anim: 'thin', right: true,
         change: { arbR: 8000 },
         after: 'The back stays planted. Both rear tires share the work again.' },
-      { id: 'frontBar', label: 'Front anti-roll bar', action: 'Stiffer', mesh: 'frontBar', anim: 'thick', right: false,
-        change: { arbF: 80000 },
-        after: 'No more snap: the front is now as stiff as the rear, so the balance is back. But the whole car is rigid in roll and skips across the planks.' },
+      { id: 'frontBar', label: 'Front anti-roll bar', action: 'Softer', mesh: 'frontBar', anim: 'thin', right: false,
+        change: { arbF: 8000 },
+        after: 'Worse. A softer front grips harder in the bend, so the rear lets go even sooner.' },
       { id: 'rearSprings', label: 'Rear springs', action: 'Stiffer', mesh: 'rearSprings', anim: 'thick', right: false,
         change: { kR: 62000 },
         after: 'No better. The rear still carries too much of the cornering load, and it still lets go.' }
@@ -68,6 +70,14 @@ export const FAULTS = [
     exaggerated: 'Shown with a rear bar about seven times stiffer than the good one.'
   }
 ];
+
+// The rival ghost: the healthy car with the robot driver. It earns nothing: beating it is driving, not tuning.
+// It starts RIVAL_LEAD ticks (2 s) up the road and is down on power, so it stays in view ahead and a good run in a
+// fixed car catches it near the end. An equal-start rival fell behind the camera at once and was never seen.
+// On the player's clock it finishes at about 25.0 s (the robot flat out does 22.6 s, and a wobbly thumb beats that
+// in 3 drives of 20). The pace is a first guess, to be set from real players' times.
+export const RIVAL = { power: 31500 };
+export const RIVAL_LEAD = 480;
 
 export function setupFor(fault, partId) {
   const part = partId ? fault.parts.find(p => p.id === partId) : null;

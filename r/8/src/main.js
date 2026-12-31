@@ -1,10 +1,10 @@
 // Boot, game loop, input, and the order of screens: drive -> question -> change -> drive -> result.
 import { buildRoad, createRun, driverSteer, HZ } from './sim.js';
-import { FAULTS, setupFor, faultIndex } from './faults.js';
+import { FAULTS, RIVAL, RIVAL_LEAD, setupFor, faultIndex } from './faults.js';
 import { selfTest, EXPECTED } from './selftest.js';
 import { createView } from './view.js';
 import * as ui from './ui.js';
-import { diffText, resultLine, verdict } from './text.js';
+import { lockedStars, resultLine, starRow, verdict } from './text.js';
 import { log, events, checkReturn } from './log.js';
 
 const $ = id => document.getElementById(id);
@@ -25,6 +25,11 @@ let ghost = null, part = null, changeT = 0, sessionOpen = false, resultSeen = fa
 const tried = [];      // part ids, in the order tried
 const played = [];     // one entry per run, for the session screen: which car, and how it went
 let carName = 'broken';
+let solve = null;      // the first solve: { stars, changes, ticks }
+let rival, rivalTicks; // the ghost to race, and its finish time, which never changes
+
+const stepRival = r => { if (!r.finished) r.step(driverSteer(road, r), false); };
+const newRival = () => { const r = createRun(road, curves, RIVAL); for (let i = 0; i < RIVAL_LEAD; i++) stepRival(r); return r; };   // it starts up the road
 
 function release(e) {
   pointers.delete(e.pointerId);
@@ -74,6 +79,7 @@ function tick() {
   recording.brake[recording.n] = brake ? 1 : 0;
   recording.n++;
   run.step(steer, brake);
+  stepRival(rival);
   if (ghost && ghost.tick < first.rec.n) ghost.step(first.rec.steer[ghost.tick], first.rec.brake[ghost.tick] === 1);
 }
 
@@ -90,6 +96,7 @@ function drive(runSetup) {
   run = createRun(road, curves, setup);
   recording = newRecording();
   ghost = first ? createRun(road, curves, first.setup) : null;
+  rival = newRival();
   played.push({ car: part ? part.id : carName, resets: 0 });
   ui.clear();
   view.reset();
@@ -110,7 +117,20 @@ function ask() {
   view.ask(run, fault.parts.map(p => p.mesh));
 }
 
+// Stars are locked for the day. ?d= pages are test links: they neither read nor write.
+function dayStars(changes) {
+  const test = new URLSearchParams(location.search).has('d'), key = 'oc_stars_' + Math.floor(Date.now() / 86400000);
+  let stored = null;
+  try { if (!test) stored = localStorage.getItem(key); } catch (err) {}
+  const stars = lockedStars(stored, changes);
+  try { if (!test) localStorage.setItem(key, stars); } catch (err) {}  // in-app browsers may block storage
+  return stars;
+}
+
 function finish() {
+  const runInfo = played[played.length - 1];
+  runInfo.stars = 0;
+  runInfo.rival = verdict({ right: true, changes: 1, ticks: run.finishTick, prevBest: null, rivalTicks }).rival;
   if (!first) {
     first = { setup, rec: recording, ticks: run.finishTick };
     log('run_finished');
@@ -121,15 +141,20 @@ function finish() {
   resultSeen = true;
   const prevBest = best;
   if (part.right) {
-    if (best === null) log('solved');
+    if (best === null) {
+      log('solved');
+      solve = { stars: dayStars(tried.length), changes: tried.length, ticks: run.finishTick };
+    }
+    runInfo.stars = solve.stars;
     if (best === null || run.finishTick < best) best = run.finishTick;
   }
+  const result = verdict({ right: part.right, changes: tried.length, ticks: run.finishTick, prevBest, rivalTicks, stars: solve ? solve.stars : undefined });
   ui.showResult({
     fault, part,
-    ...verdict({ right: part.right, changes: tried.length, firstTicks: first.ticks, ticks: run.finishTick, prevBest }),
-    clip: { road, curves, fault, first, attempt: { setup, rec: recording }, text: part.right ? diffText(first.ticks, run.finishTick) : 'Not fixed' },
+    ...result,
+    clip: { road, curves, fault, first, attempt: { setup, rec: recording }, text: part.right ? `Fixed ${starRow(result.stars)}` : 'Not fixed' },
     filename: `one-change-${faultNo}`,
-    copyText: part.right ? resultLine(faultNo, tried.length, first.ticks, run.finishTick) : '',   // the result line is for a solve
+    copyText: part.right ? resultLine(faultNo, solve.stars, run.finishTick, rivalTicks) : '',   // the result line is for a solve
     onTry: ask,
     onAgain: () => { log('played_again'); drive(setup); },   // only a free choice to drive again counts, not trying another part
     onSession: openSession
@@ -145,7 +170,7 @@ function openSession() {
     '',
     `fps ${stats.fps}${stats.capped ? ' capped at 30 (Low Power Mode?)' : ''} · lowest ${stats.minFps} · draw calls ${stats.drawCalls}`,
     `fault ${fault.id} · tried ${tried.join(', ') || '-'}`,
-    ...played.map((p, i) => `run ${i + 1}: ${fault.id} ${p.car} · ${p.time === undefined ? 'unfinished' : p.time.toFixed(2) + ' s'} · put back ${p.resets}× · first steer ${p.steerAt === undefined ? 'none' : p.steerAt.toFixed(1) + ' s'}`)
+    ...played.map((p, i) => `run ${i + 1}: ${fault.id} ${p.car} · ${p.time === undefined ? 'unfinished' : p.time.toFixed(2) + ' s'} · put back ${p.resets}× · first steer ${p.steerAt === undefined ? 'none' : p.steerAt.toFixed(1) + ' s'}${p.time === undefined ? '' : ` · ${p.stars} stars · ${p.rival}`}`)
   ];
   const close = () => { sessionOpen = false; last = 0; ui.changed(); };
   const show = code => ui.showSession([...info(), code, navigator.userAgent].join('\n'), close);
@@ -181,7 +206,7 @@ function frame(now) {
   }
   if (state === 'result') return;          // the panel covers the car; leave the time to the clip
 
-  view.render(run, dt, state === 'drive' ? ghost : null);
+  view.render(run, dt, state === 'drive' ? ghost : null, state === 'drive' && !rival.finished ? rival : null);
   if (state === 'question') ui.placeLabels(name => view.partPoint(name));
   if (!stats.firstFrameMs) { stats.firstFrameMs = Math.round(performance.now()); log('first_frame'); }
   if (state !== 'drive') return;
@@ -218,6 +243,9 @@ async function boot() {
   fault = FAULTS[index];
   faultNo = index + 1;
   view = createView($('view'), road);
+  const pace = newRival();
+  while (!pace.finished) stepRival(pace);
+  rivalTicks = pace.finishTick - RIVAL_LEAD;   // on the player's clock
   if (fix === 'good' || fault.parts.some(p => p.id === fix)) carName = fix;
   drive(fix === 'good' ? {} : setupFor(fault, fix));
   requestAnimationFrame(frame);

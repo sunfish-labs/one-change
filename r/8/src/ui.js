@@ -1,6 +1,6 @@
 // The HTML over the 3D view: part labels, result panel, offer, session screen.
 import { EMAIL_ENDPOINT, WORKBENCH_URL } from './config.js';
-import { workbenchLink, layoutLabels } from './text.js';
+import { workbenchLink, layoutLabels, starRow } from './text.js';
 import { mountClip } from './clip.js';
 import { log } from './log.js';
 
@@ -65,15 +65,21 @@ export function choose(id) {
 }
 
 // One screen, top to bottom: the verdict, the evidence (clip, and why it worked), share, the one main button, the quiet offer.
-export function showResult({ fault, part, head, meta, clip, filename, copyText, onTry, onAgain, onSession }) {
+export function showResult({ fault, part, head, stars, meta, rival, clip, filename, copyText, onTry, onAgain, onSession }) {
   clear();
   const panel = $('panel');
   $('result').hidden = false;
   panel.scrollTop = 0;
   $('corner').onclick = onSession;
-  // The verdict leads. A practised second run is seconds faster whatever was changed, so the time alone reads as a win.
+  // The verdict leads. A practised second run is seconds faster whatever was changed, so no time gain over the broken car is shown.
   el('h1', panel, head);
+  if (stars) {
+    const row = el('p', panel, starRow(stars), 'stars');
+    row.setAttribute('role', 'img');
+    row.setAttribute('aria-label', `${stars} of 3 stars`);
+  }
   el('p', panel, meta, 'count');
+  if (rival) el('p', panel, rival, 'count');
   el('p', panel, part.after, 'after');
   const mid = el('div', panel, '', 'mid'), clipBox = el('div', mid, '', 'clip');
   if (part.right) {

@@ -26,6 +26,7 @@ export const CAR = {
 
 // The well set up car. A fault is this plus overrides; a part change is more overrides on top.
 export const GOOD = {
+  power: CAR.power,          // W. Only the rival ghost changes this: the healthy car at a pace a thumb can catch
   frontToe: 'rackCorrect',   // which front toe curve in curves.json
   staticToeF: 0,             // deg, toe-in positive
   kF: 28000, kR: 30000,      // wheel rates, N/m
@@ -197,7 +198,7 @@ export function createRun(road, curves, setup) {
       let fx = 0;
       if (brake) { fx = -0.8 * mu * f; fy *= 0.6; }
       else if (!front) {
-        let drive = CAR.power / (st.vx > 8 ? st.vx : 8); if (drive > CAR.driveMax) drive = CAR.driveMax;
+        let drive = P.power / (st.vx > 8 ? st.vx : 8); if (drive > CAR.driveMax) drive = CAR.driveMax;
         fx = drive / 2; if (fx > 0.9 * mu * f) fx = 0.9 * mu * f;
       }
       if (off && st.vx > 1) fx -= 0.25 * f;

@@ -9,16 +9,27 @@ export function diffText(firstTicks, ticks) {
   const { s, word } = gap(firstTicks, ticks);
   return s === '0.00' ? 'Same time' : `${s} s ${word}`;
 }
-// The result screen's headline and the line under it. prevBest is the quickest earlier run of the fixed car, or null.
-export function verdict({ right, changes, firstTicks, ticks, prevBest }) {
-  const lower = d => d === 'Same time' ? 'same time as' : d + ' than';
-  if (!right) return { head: 'Not fixed', meta: `${lower(diffText(firstTicks, ticks))} your first run · Change ${changes} of 3` };
-  if (prevBest == null) return { head: 'Fixed', meta: `${lower(diffText(firstTicks, ticks))} your first run · Change ${changes} of 3` };
-  return { head: ticks < prevBest ? 'New best' : 'No faster', meta: `${(ticks / HZ).toFixed(2)} s · ${lower(diffText(prevBest, ticks))} your best` };
+const rivalGap = (ticks, rivalTicks) => {
+  const { s, word } = gap(rivalTicks, ticks);
+  return s === '0.00' ? 'Level with the rival' : word === 'faster' ? `Beat the rival by ${s} s` : `Rival ahead by ${s} s`;
+};
+export const starRow = stars => '★★★'.slice(0, stars) + '☆☆☆'.slice(stars);
+const PICKS = ['First pick', 'Second pick', 'Third pick'];
+// The day's stars are set by the first solve. `stored` comes from storage, so it is a string or null.
+export const lockedStars = (stored, changes) => [1, 2, 3].includes(Number(stored)) ? Number(stored) : 4 - changes;
+// The result screen: headline, stars (0 shows none), the line under them and the rival line.
+// prevBest is the quickest earlier run of the fixed car, or null. `stars` is what the first solve earned.
+export function verdict({ right, changes, ticks, prevBest, rivalTicks, stars = 4 - changes }) {
+  if (!right) return { head: 'Not fixed', stars: 0, meta: `Change ${changes} of 3`, rival: '' };
+  const rival = rivalGap(ticks, rivalTicks);
+  if (prevBest == null) return { head: 'Fixed', stars, meta: PICKS[3 - stars], rival };   // the pick word follows the day's locked stars
+  const d = diffText(prevBest, ticks);
+  return { head: ticks < prevBest ? 'New best' : 'No faster', stars, meta: `${(ticks / HZ).toFixed(2)} s · ${d === 'Same time' ? 'same time as' : d + ' than'} your best`, rival };
 }
-export function resultLine(n, changes, firstTicks, ticks) {
-  const d = diffText(firstTicks, ticks);
-  return `ONE CHANGE #${n} 🔧 ${changes} of 3 · ${d === 'Same time' ? 'same time as' : d + ' than'} broken`;
+// ticks is the run on screen, so the line agrees with the clip beside it. Never names the part.
+export function resultLine(n, stars, ticks, rivalTicks) {
+  const beat = rivalGap(ticks, rivalTicks);
+  return `ONE CHANGE #${n} 🔧 ${starRow(stars)} · ${PICKS[3 - stars].toLowerCase()}${beat.startsWith('Beat') ? ' · b' + beat.slice(1) : ''}`;
 }
 export function workbenchLink(base, faultId) {
   // The shop keeps only utm_campaign on an order, so the game and the fault both go in it.

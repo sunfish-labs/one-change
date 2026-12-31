@@ -196,6 +196,21 @@ export function makeCar({ color = 0x9a9a9a, ghost = false } = {}) {
   return { object, update, highlight, restore, animate, anchor };
 }
 
+// The rival ghost: body and four wheels only, to stay well under the phone's draw-call limit.
+export function makeRival() {
+  const material = new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.7, depthWrite: false });
+  const object = new THREE.Group(), { a, b } = CAR;
+  const add = (geo, x, y, z) => { const o = new THREE.Mesh(geo, material); o.position.set(x, y, z); object.add(o); };
+  add(new THREE.BoxGeometry(a + b + 0.5, 0.26, 0.48), (a - b) / 2, 0.34, 0);
+  for (const [x, width] of [[a, 0.28], [-b, 0.34]]) for (const side of [-1, 1])
+    add(new THREE.CylinderGeometry(R, R, width, 12).rotateX(Math.PI / 2), x, R, side * CAR.track / 2);
+  function update(run) {
+    object.position.set(run.X, 0, -run.Y);
+    object.rotation.y = Math.atan2(run.hy, run.hx);
+  }
+  return { object, update };
+}
+
 // Raised three-quarter view from the front left, backed off until the car nearly fills the width.
 export function questionPose(camera, run) {
   const yaw = Math.atan2(run.hy, run.hx), turn = yaw + 0.66, rise = 0.66;
@@ -230,12 +245,13 @@ export function createView(canvas, road) {
   sun.position.set(-4, 10, 6);
   const car = makeCar();
   const ghostCar = makeCar({ ghost: true });
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.8), sun, buildWorld(road), car.object, ghostCar.object);
+  const rivalCar = makeRival();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.8), sun, buildWorld(road), car.object, ghostCar.object, rivalCar.object);
   const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 700);
   const look = new THREE.Vector3();
   let asking = null;          // the question view: { parked, from, fromLook, t }
 
-  function render(run, dt, ghost) {
+  function render(run, dt, ghost, rival) {
     // Checked every frame: in-app toolbars resize the page without a reliable event.
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (w && h && (w !== width || h !== height)) {
@@ -248,6 +264,8 @@ export function createView(canvas, road) {
     }
     ghostCar.object.visible = !!ghost;
     if (ghost) ghostCar.update(ghost);
+    rivalCar.object.visible = !!rival;
+    if (rival) rivalCar.update(rival);
     if (asking) {
       car.update(asking.parked);
       asking.t = Math.min(1, asking.t + dt / 0.6);

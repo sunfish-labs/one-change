@@ -6,7 +6,7 @@ import { buildRoad, createRun, driverSteer, stateHash } from '../src/sim.js';
 import { FAULTS, setupFor } from '../src/faults.js';
 import { makeCar, questionPose } from '../src/view.js';
 import { replay, ticksAt, clipDistances, topView, buildClip } from '../src/clip.js';
-import { workbenchLink, diffText, resultLine, verdict, layoutLabels } from '../src/text.js';
+import { workbenchLink, diffText, resultLine, verdict, lockedStars, layoutLabels } from '../src/text.js';
 
 const road = buildRoad();
 const curves = JSON.parse(readFileSync(new URL('../data/curves.json', import.meta.url)));
@@ -43,8 +43,9 @@ test('workbench link keeps an existing query and hash', () => {
 test('result text', () => {
   assert.equal(diffText(1000, 558), '1.84 s faster');
   assert.equal(diffText(1000, 1101), '0.42 s slower');
-  assert.equal(resultLine(1, 2, 1000, 558), 'ONE CHANGE #1 🔧 2 of 3 · 1.84 s faster than broken');
-  assert.equal(resultLine(1, 2, 9, 9), 'ONE CHANGE #1 🔧 2 of 3 · same time as broken');
+  assert.equal(resultLine(12, 3, 5000, 5075), 'ONE CHANGE #12 🔧 ★★★ · first pick · beat the rival by 0.31 s');
+  assert.equal(resultLine(12, 2, 5000, 5000), 'ONE CHANGE #12 🔧 ★★☆ · second pick');
+  assert.equal(resultLine(12, 1, 5000, 4000), 'ONE CHANGE #12 🔧 ★☆☆ · third pick');
 });
 
 test('every part resolves, lights up, moves and restores; labels stay apart on screen', () => {
@@ -75,10 +76,20 @@ test('every part resolves, lights up, moves and restores; labels stay apart on s
 });
 
 test('the headline says what happened: not fixed, fixed, then only a quicker run is a new best', () => {
-  const v = (right, ticks, prevBest) => verdict({ right, changes: 2, firstTicks: 6000, ticks, prevBest });
-  assert.deepEqual(v(false, 5000, null), { head: 'Not fixed', meta: '4.17 s faster than your first run · Change 2 of 3' });
-  assert.deepEqual(v(true, 5400, null), { head: 'Fixed', meta: '2.50 s faster than your first run · Change 2 of 3' });
-  assert.deepEqual(v(true, 5280, 5400), { head: 'New best', meta: '22.00 s · 0.50 s faster than your best' });
-  assert.deepEqual(v(true, 5520, 5400), { head: 'No faster', meta: '23.00 s · 0.50 s slower than your best' });
-  assert.deepEqual(v(true, 5400, 5400), { head: 'No faster', meta: '22.50 s · same time as your best' });
+  const v = (right, ticks, prevBest, changes = 2, stars) => verdict({ right, changes, ticks, prevBest, rivalTicks: 5400, stars });
+  assert.deepEqual(v(false, 5000, null), { head: 'Not fixed', stars: 0, meta: 'Change 2 of 3', rival: '' });
+  assert.deepEqual(v(true, 5000, null, 1), { head: 'Fixed', stars: 3, meta: 'First pick', rival: 'Beat the rival by 1.67 s' });
+  assert.deepEqual(v(true, 5630, null), { head: 'Fixed', stars: 2, meta: 'Second pick', rival: 'Rival ahead by 0.96 s' });
+  assert.deepEqual(v(true, 5400, null, 3), { head: 'Fixed', stars: 1, meta: 'Third pick', rival: 'Level with the rival' });
+  assert.deepEqual(v(true, 5280, 5400, 2, 2), { head: 'New best', stars: 2, meta: '22.00 s · 0.50 s faster than your best', rival: 'Beat the rival by 0.50 s' });
+  assert.deepEqual(v(true, 5520, 5400, 2, 2), { head: 'No faster', stars: 2, meta: '23.00 s · 0.50 s slower than your best', rival: 'Rival ahead by 0.50 s' });
+  assert.equal(v(true, 5400, 5400).meta, '22.50 s · same time as your best');
+});
+
+test('stars are locked by what was stored; anything else counts the picks', () => {
+  // a second visit the same day keeps the first visit's stars, and the pick word must agree with them
+  assert.equal(verdict({ right: true, changes: 1, ticks: 5000, prevBest: null, rivalTicks: 5000, stars: 2 }).meta, 'Second pick');
+  assert.equal(lockedStars('3', 3), 3);   // storage hands back strings
+  assert.equal(lockedStars(1, 1), 1);
+  for (const bad of [null, undefined, '', '0', '4', 'x']) assert.equal(lockedStars(bad, 2), 2, String(bad));
 });
