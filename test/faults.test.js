@@ -1,0 +1,138 @@
+// One test per fault: the right fix helps, and each wrong fix does what its on-screen explanation says.
+// The driver is a simple aim-ahead controller, far steadier than a thumb, so these are lower bounds on what a player feels.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { buildRoad, createRun, driverSteer, stateHash, HZ, RIPPLES } from '../src/sim.js';
+import { FAULTS, setupFor } from '../src/faults.js';
+import { selfTest, EXPECTED } from '../src/selftest.js';
+
+const curves = JSON.parse(fs.readFileSync(new URL('../data/curves.json', import.meta.url)));
+const fault = id => FAULTS.find(f => f.id === id);
+
+function drive(setup, opts = {}) {
+  const road = buildRoad();
+  if (opts.height) road.height = opts.height;
+  const run = createRun(road, curves, setup);
+  const m = { v128: 0, dart: 0, dartYaw: 0, bend1: 0, slip: 0, spinAt: 0, minZ: 0, air: 0, off: 0, steerBend1: 0, n: 0, roll2: 0, crestZ: [], firstStop: 0 };
+  let crest = 0;
+  let seed = opts.seed || 0, wob = 0;
+  while (!run.finished) {
+    // a thumb is not a robot: with a seed, add a random steering error that changes ten times a second
+    if (seed && run.tick % 24 === 0) { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; wob = ((seed >>> 16) % 41) - 20; }
+    let st = opts.handsOff && run.s < opts.handsOff ? 0 : driverSteer(road, run) + wob;
+    st = st > 127 ? 127 : st < -127 ? -127 : st;
+    run.step(st, false);
+    const d = Math.abs(run.d), t = run.tick / HZ;
+    if (run.s < 128) { m.v128 = run.vx; m.dart = Math.max(m.dart, d); m.dartYaw = Math.max(m.dartYaw, Math.abs(run.r)); }
+    else if (run.s < 320) m.bend1 = Math.max(m.bend1, d);
+    if (run.s > 170 && run.s < 240) { m.steerBend1 += Math.abs(run.steer); m.n++; }
+    if (run.s > 340 && run.s < 450) m.roll2 = Math.max(m.roll2, Math.abs(run.roll));
+    const slip = Math.abs(run.vy / Math.max(run.vx, 4));
+    m.slip = Math.max(m.slip, slip);
+    if (slip > 0.3 && !m.spinAt) m.spinAt = t;
+    if (run.s < 320) m.minZ = Math.min(m.minZ, run.z);
+    if (run.stops && !m.firstStop) m.firstStop = run.s;
+    if (run.air[0] || run.air[1] || run.air[2] || run.air[3]) m.air++;
+    if (run.off[0] && run.off[1] && run.off[2] && run.off[3]) m.off++;
+    const c = RIPPLES.s0 + (crest + 0.5) * RIPPLES.wave;
+    if (c < RIPPLES.s1 && run.s >= c) { m.crestZ.push(run.z); crest++; }
+    if (opts.until && run.s >= opts.until) break;
+  }
+  m.time = run.finishTick / HZ; m.stops = run.stops; m.steerBend1 /= m.n || 1; m.hash = stateHash(run); m.r = run.r;
+  return m;
+}
+const all = f => ({ broken: drive(setupFor(f, null)), ...Object.fromEntries(f.parts.map(p => [p.id, drive(setupFor(f, p.id))])) });
+
+test('the good car stays on the road and the model is repeatable', () => {
+  const a = drive({}), b = drive({});
+  assert.equal(a.off, 0);
+  assert.ok(a.slip < 0.25, 'good car should not slide: ' + a.slip);
+  assert.equal(a.hash, b.hash);
+});
+
+test('self-test hash matches the pinned value (same number every browser must show)', () => {
+  assert.equal(selfTest(curves), EXPECTED);
+});
+
+test('rack: a one-sided bump darts the car, a full-width bump does not', () => {
+  const f = fault('rack');
+  const fullWidth = s => { const u = (s - 60) / 6; return u > 0 && u < 1 ? 0.06 * 16 * u * u * (1 - u) * (1 - u) : 0; };
+  const oneSide = (s, d) => d > 0 ? fullWidth(s) : 0;
+  const full = drive(setupFor(f, null), { height: fullWidth, handsOff: 100, until: 100 });
+  const side = drive(setupFor(f, null), { height: oneSide, handsOff: 100, until: 100 });
+  assert.ok(full.dartYaw < 0.005, 'both front wheels toe equally and opposite: no yaw, got ' + full.dartYaw);
+  assert.ok(side.dartYaw > 0.15, 'one wheel up, the car yaws: ' + side.dartYaw);
+  assert.ok(side.r !== 0);
+});
+
+test('rack: raising the rack cures the dart; stiffer springs halve it at a cost; toe-in does not touch it', () => {
+  const r = all(fault('rack'));
+  assert.ok(r.broken.dart > 0.5, 'broken car darts over the planks: ' + r.broken.dart);
+  assert.ok(r.rack.dart < 0.2 * r.broken.dart, 'right fix removes the dart');
+  assert.ok(r.rack.time < r.broken.time - 0.1, 'and is faster, from the model alone: ' + r.rack.time + ' vs ' + r.broken.time);
+  // stiffer front springs: less wheel travel so less dart, but still some, wheels spend longer off the road, runs wider, slower than the right fix
+  assert.ok(r.frontSprings.dart < 0.8 * r.broken.dart && r.frontSprings.dart > 0.25 * r.broken.dart);
+  assert.ok(r.frontSprings.air > r.rack.air);
+  assert.ok(r.frontSprings.bend1 > r.rack.bend1);
+  assert.ok(r.frontSprings.time > r.rack.time);
+  // static toe-in: the toe curve is unchanged, so the dart is unchanged; the scrub costs speed on the straight and time overall
+  assert.ok(r.toe.dart > 0.9 * r.broken.dart);
+  assert.ok(r.toe.v128 < r.broken.v128 - 0.1, 'scrub: ' + r.toe.v128 + ' vs ' + r.broken.v128);
+  assert.ok(r.toe.time > r.broken.time + 0.2);
+});
+
+test('rebound: the car ratchets down over the ripples; softer rebound cures it; stiffer springs and more ride height do not', () => {
+  const r = all(fault('rebound'));
+  const b = r.broken.crestZ;
+  assert.ok(b[3] < b[0] - 0.008 && b[5] < b[0] - 0.008, 'broken car sits lower ripple after ripple: ' + b.map(z => (z * 1000).toFixed(0)));
+  assert.ok(r.broken.stops > 50, 'and reaches its bump stops');
+  assert.ok(r.broken.slip > 0.5 && r.broken.spinAt < 7, 'then slides in the first bend by about 6 s: ' + r.broken.spinAt);
+  assert.equal(r.dampers.stops, 0);
+  assert.ok(r.dampers.minZ > -0.015 && r.dampers.slip < 0.25);
+  assert.ok(r.dampers.time < r.broken.time - 0.4);
+  // stiffer springs: sinks less, still leaves the road more than the right fix, still slides, slower than the right fix
+  assert.ok(r.springs.minZ > r.broken.minZ + 0.005);
+  assert.ok(r.springs.air > r.dampers.air && r.springs.slip > r.dampers.slip && r.springs.time > r.dampers.time);
+  // more ride height: bottoms later, sinks at least as far, still slides
+  assert.ok(r.height.firstStop > r.broken.firstStop);
+  assert.ok(r.height.minZ <= r.broken.minZ);
+  assert.ok(r.height.slip > 2 * r.dampers.slip, 'still slides');
+  assert.ok(r.height.time > r.dampers.time);
+});
+
+test('rear bar: the stiff rear bar spins the car; softening it cures it; a stiff front bar rebalances it but skips over bumps; stiff rear springs make it worse', () => {
+  const r = all(fault('rearbar'));
+  assert.ok(r.broken.slip > 1 && r.broken.spinAt < 7, 'broken car spins in the first bend by about 6 s: ' + r.broken.spinAt);
+  assert.ok(r.rearBar.slip < 0.25 && r.rearBar.time < r.broken.time - 1);
+  // stiff front bar: balance restored so no spin, but with both bars stiff the wheels spend longer in the air over one-sided bumps, and it is slower
+  assert.ok(r.frontBar.slip < 0.3);
+  assert.ok(r.frontBar.air > 1.2 * r.rearBar.air, 'skips: ' + r.frontBar.air + ' vs ' + r.rearBar.air);
+  assert.ok(r.frontBar.time > r.rearBar.time + 0.05);
+  // stiffer rear springs: still spins, in the same bend
+  assert.ok(r.rearSprings.slip > 1 && r.rearSprings.spinAt < 7);
+});
+
+test('every fault shows itself within about 6 seconds', () => {
+  assert.ok(drive(setupFor(fault('rack'), null), { until: 128 }).dart > 0.5);     // planks end near 4 s
+  assert.ok(drive(setupFor(fault('rebound'), null)).spinAt < 6.5);
+  assert.ok(drive(setupFor(fault('rearbar'), null)).spinAt < 6.5);
+});
+
+test('with a wobbly thumb (20 different drives each): good and right-fix cars never leave the road, broken cars still fail', () => {
+  const seeds = Array.from({ length: 20 }, (_, i) => (i + 1) * 7919);
+  const runs = setup => seeds.map(seed => drive(setup, { seed }));
+  const lost = m => m.slip > 0.5 || m.bend1 > 4.5 || m.off > 0;
+  const count = (setup, f) => runs(setup).filter(f).length;
+  assert.equal(count({}, lost), 0, 'good car');
+  for (const f of FAULTS) assert.equal(count(setupFor(f, f.parts.find(p => p.right).id), lost), 0, f.id + ' right fix');
+  const rack = fault('rack');
+  const dartBroken = runs(setupFor(rack, null)).map(m => m.dart), dartFixed = runs(setupFor(rack, 'rack')).map(m => m.dart);
+  const med = a => a.slice().sort((x, y) => x - y)[10];
+  // a wobbly thumb alone moves the fixed car up to 0.4 m, so single drives overlap: compare the typical drive
+  assert.ok(med(dartBroken) > 2 * med(dartFixed), 'typical dart ' + med(dartBroken) + ' vs typical wander ' + med(dartFixed));
+  assert.ok(count(setupFor(fault('rebound'), null), lost) >= 18, 'rebound');
+  assert.ok(count(setupFor(fault('rearbar'), null), lost) >= 18, 'rear bar');
+  assert.ok(count(setupFor(fault('rearbar'), 'rearSprings'), lost) >= 18, 'rear springs do not cure it');
+  assert.equal(count(setupFor(fault('rearbar'), 'frontBar'), lost), 0, 'front bar does cure the spin');
+});
