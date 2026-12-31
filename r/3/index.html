@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>ONE CHANGE</title>
+<style>
+html, body { position: fixed; inset: 0; margin: 0; overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+body { background: #4a4a4a; color: #fff; font: 600 16px -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#view, #pad { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+#pad { touch-action: none; }
+#hud, #track { position: fixed; pointer-events: none; text-shadow: 0 1px 3px #000; }
+body:not(.driving) #hud, body:not(.driving) #track { display: none; }
+#hud { top: calc(10px + env(safe-area-inset-top)); left: 14px; opacity: .8; }
+#track { left: 25%; width: 50%; bottom: calc(36px + env(safe-area-inset-bottom)); height: 2px; background: #fff; opacity: .3; }
+#dot { position: absolute; top: -6px; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 7px; background: #fff; }
+
+[hidden] { display: none !important; }
+#ui { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; touch-action: manipulation; }
+button, a, input { font: inherit; pointer-events: auto; }
+button { color: #fff; background: #333a41; border: 1px solid #778; border-radius: 10px; min-height: 48px; padding: 6px 16px; }
+#q { position: absolute; top: calc(14px + env(safe-area-inset-top)); left: 16px; right: 16px; margin: 0; text-align: center; font-size: 20px; text-shadow: 0 1px 3px #000; }
+#lines { position: absolute; width: 100%; height: 100%; }
+#lines line { stroke: #ff8a00; stroke-width: 2; }
+.label { position: absolute; top: 0; left: 0; max-width: 72%; text-align: left; background: rgba(20,20,20,.92); border-color: #ff8a00; transition: opacity .25s; }
+.label b, .label span { display: block; }
+.label span { font-weight: 400; font-size: 14px; }
+.label:disabled { opacity: .45; border-color: #666; color: #aaa; }
+.label.chosen:disabled { opacity: 1; border-color: #ff8a00; color: #fff; }
+.faded, .label.faded:disabled { opacity: 0; transition: opacity .25s; }
+
+#result { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(18,20,23,.94); pointer-events: auto; }
+#panel { height: 100%; box-sizing: border-box; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; text-align: center;
+  padding: calc(28px + env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom)); }
+#panel h1 { font-size: 44px; margin: 0; }
+#panel p { margin: 10px auto; max-width: 420px; }
+.count { opacity: .6; }
+.small { font-size: 13px; font-weight: 400; opacity: .75; }
+.big { display: block; width: 100%; max-width: 360px; margin: 14px auto; background: #2b5fd9; border: 0; min-height: 56px; font-size: 19px; }
+.clip canvas { display: block; width: 180px; height: 320px; margin: 12px auto; }
+.row { display: flex; justify-content: center; align-items: center; gap: 18px; }
+.clip a, .offer a { color: #8ab4ff; display: inline-block; padding: 12px 4px; }
+.quiet { background: none; font-size: 14px; }
+.clip .quiet { margin-top: 6px; }
+.select { font-size: 13px; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.offer { position: relative; margin: 18px auto; max-width: 360px; padding: 8px 44px; font-size: 14px; font-weight: 400; }
+.offer .close { position: absolute; top: 0; right: 0; width: 44px; min-height: 44px; padding: 0; background: none; border: 0; opacity: .6; }
+.offer input { width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; margin-bottom: 6px; -webkit-user-select: text; user-select: text; }
+#corner { position: absolute; top: env(safe-area-inset-top); right: 0; width: 44px; height: 44px; opacity: 0; }
+
+#session { position: absolute; top: 0; left: 0; width: 100%; height: 100%; box-sizing: border-box; overflow-y: auto; touch-action: pan-y; pointer-events: auto; background: #000; padding: calc(8px + env(safe-area-inset-top)) 10px 10px; }
+#log { font: 10px/1.35 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="pad"></div>
+<div id="hud"><div id="clock"></div></div>
+<div id="track"><div id="dot"></div></div>
+<div id="ui">
+  <svg id="lines" aria-hidden="true"></svg>
+  <div id="labels"></div>
+  <p id="q" role="status" hidden></p>
+  <div id="result" hidden><div id="panel"></div><button id="corner" aria-label="Session log"></button></div>
+  <div id="session" hidden><pre id="log"></pre><button id="close">Close</button></div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

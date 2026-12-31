@@ -1,0 +1,137 @@
+// The HTML over the 3D view: part labels, result panel, offer, session screen.
+import { EMAIL_ENDPOINT, WORKBENCH_URL } from './config.js';
+import { workbenchLink, layoutLabels } from './text.js';
+import { mountClip } from './clip.js';
+import { log } from './log.js';
+
+const $ = id => document.getElementById(id);
+const el = (tag, parent, text = '', cls = '') => {
+  const n = document.createElement(tag);
+  n.textContent = text; n.className = cls;
+  parent.appendChild(n);
+  return n;
+};
+
+// A steering or brake finger can land on a button that has just appeared.
+let changedAt = 0;
+export function changed() { changedAt = performance.now(); }
+$('ui').addEventListener('click', e => {
+  if (performance.now() - changedAt < 400) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+
+let labels = [], stopClip = null, observer = null, offerClosed = false;
+
+export function clear() {
+  if (stopClip) { stopClip(); stopClip = null; }
+  if (observer) { observer.disconnect(); observer = null; }
+  labels = [];
+  for (const id of ['labels', 'lines', 'panel']) $(id).textContent = '';
+  for (const id of ['q', 'result']) $(id).hidden = true;
+}
+
+export function message(text) { $('q').textContent = text; $('q').hidden = false; }
+
+export function showQuestion(fault, tried, onPick) {
+  clear();
+  message(fault.question);
+  labels = fault.parts.map(part => {
+    const button = el('button', $('labels'), '', 'label');
+    el('b', button, part.label);
+    el('span', button, part.action);
+    button.disabled = tried.includes(part.id);
+    button.onclick = () => onPick(part);
+    const line = $('lines').appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'line'));
+    return { part, button, line };
+  });
+}
+
+export function placeLabels(point) {
+  const items = labels.map(l => ({ ...point(l.part.mesh), w: l.button.offsetWidth, h: l.button.offsetHeight }));
+  const places = layoutLabels(items, window.innerWidth, $('q').getBoundingClientRect().bottom + 8, window.innerHeight - 16);
+  labels.forEach((l, i) => {
+    const { left, top, h } = places[i], to = items[i];
+    l.button.style.transform = `translate(${left}px, ${top}px)`;
+    const x = Math.max(left + 12, Math.min(left + to.w - 12, to.x)), y = to.y < top ? top : top + h;
+    for (const [k, v] of [['x1', x], ['y1', y], ['x2', to.x], ['y2', to.y]]) l.line.setAttribute(k, v);
+  });
+}
+
+export function choose(id) {
+  for (const l of labels) {
+    l.button.disabled = true;
+    if (l.part.id !== id) { l.button.classList.add('faded'); l.line.classList.add('faded'); }
+    else l.button.classList.add('chosen');
+  }
+}
+
+export function showResult({ fault, part, changes, diff, clip, filename, copyText, onTry, onAgain, onSession }) {
+  clear();
+  const panel = $('panel');
+  $('result').hidden = false;
+  panel.scrollTop = 0;
+  $('corner').onclick = onSession;
+  el('h1', panel, diff);
+  el('p', panel, `Change ${changes} of 3`, 'count');
+  el('p', panel, part.after);
+  if (!part.right && changes < 3) el('button', panel, 'Try another part', 'big').onclick = onTry;
+  stopClip = mountClip(el('div', panel, '', 'clip'), clip, { filename, copyText, onShared: how => log('shared', how) });
+  if (!part.right) return;
+  for (const line of [...fault.why, fault.exaggerated]) el('p', panel, line, 'small');
+  offer(panel, fault.id);
+  el('button', panel, 'Drive again', 'big').onclick = onAgain;
+}
+
+function offer(panel, faultId) {
+  if (offerClosed || !(EMAIL_ENDPOINT || WORKBENCH_URL)) return;
+  const box = el('div', panel, '', 'offer');
+  const close = el('button', box, '×', 'close');
+  close.setAttribute('aria-label', 'Dismiss');
+  close.onclick = () => { offerClosed = true; box.remove(); };
+  if (EMAIL_ENDPOINT) emailChoice(el('div', box));
+  if (WORKBENCH_URL) {
+    const a = el('a', box, 'See the real suspension behind this');
+    a.href = workbenchLink(WORKBENCH_URL, faultId);
+    a.target = '_blank'; a.rel = 'noopener';
+    a.onclick = () => log('offer_clicked', 'workbench');
+  }
+  if (window.IntersectionObserver) {
+    observer = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) log('offer_seen');
+    }, { root: panel, threshold: 0.5 });
+    observer.observe(box);
+  }
+}
+
+function emailChoice(box) {
+  el('button', box, 'Get tomorrow’s car', 'quiet').onclick = () => {
+    log('offer_clicked', 'email');
+    box.textContent = '';
+    const form = el('form', box), input = el('input', form);
+    input.type = 'email'; input.autocomplete = 'email'; input.inputMode = 'email'; input.required = true;
+    input.setAttribute('aria-label', 'Email');
+    const send = el('button', form, 'Send', 'quiet');
+    el('p', box, 'This is the only thing the game ever asks for.', 'small');
+    const status = el('p', box, '', 'small');
+    status.setAttribute('role', 'status');
+    form.onsubmit = async e => {
+      e.preventDefault();
+      send.disabled = true;
+      try {
+        const res = await fetch(EMAIL_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: input.value, source: 'onechange' }) });
+        if (!res.ok) throw new Error(res.status);
+        log('email_joined');
+        box.textContent = 'Done. See you tomorrow.';
+      } catch (err) {
+        status.textContent = 'That did not send. Try again?';
+        send.disabled = false;
+      }
+    };
+    input.focus();
+  };
+}
+
+export function showSession(text, onClose) {
+  $('session').hidden = false;
+  $('log').textContent = text;
+  $('close').onclick = () => { $('session').hidden = true; onClose(); };
+}

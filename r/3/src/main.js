@@ -1,0 +1,225 @@
+// Boot, game loop, input, and the order of screens: drive -> question -> change -> drive -> result.
+import { buildRoad, createRun, driverSteer, HZ } from './sim.js';
+import { FAULTS, setupFor, faultIndex } from './faults.js';
+import { selfTest, EXPECTED } from './selftest.js';
+import { createView } from './view.js';
+import * as ui from './ui.js';
+import { diffText, resultLine } from './text.js';
+import { log, events, checkReturn } from './log.js';
+
+const $ = id => document.getElementById(id);
+const pad = $('pad'), MAX_TICKS = 45 * HZ;   // the sim ends a run at 45 s
+const stats = window.__stats = { fps: 0, minFps: 0, drawCalls: 0, firstFrameMs: 0, firstSteerMs: 0, capped: false };
+
+const newRecording = () => ({ steer: new Int8Array(MAX_TICKS), brake: new Uint8Array(MAX_TICKS), n: 0 });
+
+// ---------- input ----------
+const pointers = new Set(), keys = new Set();
+let steerId = null, startX = 0, touchSteer = 0, keySteer = 0;
+let run, view, road, curves, fault, faultNo;
+const auto = new URLSearchParams(location.search).has('auto');
+let state = 'drive', recording, setup;
+let first = null;      // the first broken run { setup, rec, ticks }: never overwritten
+let ghost = null, part = null, changeT = 0, sessionOpen = false, resultSeen = false;
+const tried = [];      // part ids, in the order tried
+const played = [];     // one entry per run, for the session screen: which car, and how it went
+let carName = 'broken';
+
+function release(e) {
+  pointers.delete(e.pointerId);
+  if (e.pointerId === steerId) { steerId = null; touchSteer = 0; }
+}
+function releaseAll() { pointers.clear(); keys.clear(); steerId = null; touchSteer = 0; keySteer = 0; }
+
+pad.addEventListener('pointerdown', e => {
+  if (!run || run.finished) return;
+  pad.setPointerCapture(e.pointerId);
+  pointers.add(e.pointerId);
+  if (steerId === null) { steerId = e.pointerId; startX = e.clientX; }
+});
+pad.addEventListener('pointermove', e => {
+  if (e.pointerId !== steerId) return;
+  const u = Math.max(-1, Math.min(1, (e.clientX - startX) / (0.22 * window.innerWidth)));
+  touchSteer = Math.round(-u * 127) || 0;                  // drag left = positive = left
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(type, release);
+// The overlay keeps its native taps, typing and scrolling; everywhere else the page is pinned.
+const inUi = e => !!(e.target.closest && e.target.closest('#ui'));
+for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu'])
+  document.addEventListener(type, e => { if (type === 'gesturestart' || !inUi(e)) e.preventDefault(); }, { passive: false });
+
+const LEFT = ['ArrowLeft', 'KeyA'], RIGHT = ['ArrowRight', 'KeyD'], BRAKE = ['Space', 'ArrowDown'];
+const held = codes => codes.some(c => keys.has(c));
+window.addEventListener('keydown', e => {
+  if (!inUi(e) && [...LEFT, ...RIGHT, ...BRAKE].includes(e.code)) { keys.add(e.code); e.preventDefault(); }
+});
+window.addEventListener('keyup', e => keys.delete(e.code));
+window.addEventListener('blur', releaseAll);
+
+// ---------- loop ----------
+function tick() {
+  const want = (held(LEFT) ? 127 : 0) - (held(RIGHT) ? 127 : 0), rate = 127 / (0.15 * HZ);
+  keySteer += Math.max(-rate, Math.min(rate, want - keySteer));
+  // ?auto lets the test driver steer, so the whole loop can be checked without a thumb
+  const steer = auto ? driverSteer(road, run) : steerId !== null ? touchSteer : Math.round(keySteer) || 0;
+  const brake = pointers.size > (steerId !== null ? 1 : 0) || held(BRAKE);
+  if (steer && !stats.firstSteerMs) {
+    stats.firstSteerMs = Math.round(performance.now());
+    log('first_steer', `${((stats.firstSteerMs - stats.firstFrameMs) / 1000).toFixed(1)} s after first frame`);
+  }
+  const runInfo = played[played.length - 1];
+  if (steer && runInfo.steerAt === undefined) runInfo.steerAt = run.tick / HZ;
+  recording.steer[recording.n] = steer;
+  recording.brake[recording.n] = brake ? 1 : 0;
+  recording.n++;
+  run.step(steer, brake);
+  if (ghost && ghost.tick < first.rec.n) ghost.step(first.rec.steer[ghost.tick], first.rec.brake[ghost.tick] === 1);
+}
+
+// ---------- screens ----------
+function enter(next) {
+  state = next;
+  releaseAll();
+  ui.changed();
+  document.body.classList.toggle('driving', next === 'drive');
+}
+
+function drive(runSetup) {
+  setup = runSetup;
+  run = createRun(road, curves, setup);
+  recording = newRecording();
+  ghost = first ? createRun(road, curves, first.setup) : null;
+  played.push({ car: part ? part.id : carName, resets: 0 });
+  ui.clear();
+  view.reset();
+  acc = 0; resets = 0;
+  enter('drive');
+}
+
+function ask() {
+  enter('question');
+  ui.showQuestion(fault, tried, chosen => {
+    part = chosen;
+    tried.push(part.id);
+    log('change_made', tried.length);
+    ui.choose(part.id);
+    changeT = 0;
+    enter('change');
+  });
+  view.ask(run, fault.parts.map(p => p.mesh));
+}
+
+function finish() {
+  if (!first) {
+    first = { setup, rec: recording, ticks: run.finishTick };
+    log('run_finished');
+    ask();
+    return;
+  }
+  enter('result');
+  resultSeen = true;
+  if (part.right) log('solved');
+  ui.showResult({
+    fault, part, changes: tried.length,
+    diff: diffText(first.ticks, run.finishTick),
+    clip: { road, curves, fault, first, attempt: { setup, rec: recording }, text: diffText(first.ticks, run.finishTick) },
+    filename: `one-change-${faultNo}`,
+    copyText: resultLine(faultNo, tried.length, first.ticks, run.finishTick),
+    onTry: ask,
+    onAgain: () => { log('played_again'); drive(setup); },   // only a free choice to drive again counts, not trying another part
+    onSession: openSession
+  });
+}
+
+// For the person watching a play test.
+function openSession() {
+  sessionOpen = true;
+  releaseAll();
+  const info = () => [
+    ...events.map(e => `${(e.t / 1000).toFixed(1).padStart(6)}  ${e.name}${e.detail === undefined ? '' : ' ' + e.detail}`),
+    '',
+    `fps ${stats.fps}${stats.capped ? ' capped at 30 (Low Power Mode?)' : ''} · lowest ${stats.minFps} · draw calls ${stats.drawCalls}`,
+    `fault ${fault.id} · tried ${tried.join(', ') || '-'}`,
+    ...played.map((p, i) => `run ${i + 1}: ${fault.id} ${p.car} · ${p.time === undefined ? 'unfinished' : p.time.toFixed(2) + ' s'} · put back ${p.resets}× · first steer ${p.steerAt === undefined ? 'none' : p.steerAt.toFixed(1) + ' s'}`)
+  ];
+  const close = () => { sessionOpen = false; last = 0; ui.changed(); };
+  const show = code => ui.showSession([...info(), code, navigator.userAgent].join('\n'), close);
+  show('self-test running…');
+  setTimeout(() => {
+    const code = selfTest(curves);
+    if (sessionOpen) show(`self-test ${code} ${code === EXPECTED ? 'MATCH' : 'DIFFERENT from ' + EXPECTED}`);
+  }, 50);
+}
+
+// ---------- frame ----------
+let last = 0, acc = 0, frames = 0, span = 0, slow = 0, shownSteer = 0, resets = 0, lastFps = 0;
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (sessionOpen) return;
+  const raw = last ? Math.max(0, (now - last) / 1000) : 0, dt = Math.min(raw, 0.1);
+  last = now;
+
+  if (state === 'drive') {
+    acc += dt;
+    const n = Math.floor(acc * HZ);
+    acc -= n / HZ;
+    for (let i = 0; i < n && !run.finished; i++) tick();
+    if (run.resets !== resets) { resets = run.resets; view.reset(); }   // the car was put back on the road: snap the camera
+    const runInfo = played[played.length - 1];
+    runInfo.resets = run.resets;
+    if (run.finished) { runInfo.time = run.finishTick / HZ; finish(); }
+  } else if (state === 'change') {
+    changeT += dt;
+    view.animatePart(part.mesh, part.anim, Math.min(1, changeT / 0.9));
+    if (changeT >= 0.9) drive(setupFor(fault, part.id));
+  }
+  if (state === 'result') return;          // the panel covers the car; leave the time to the clip
+
+  view.render(run, dt, state === 'drive' ? ghost : null);
+  if (state === 'question') ui.placeLabels(name => view.partPoint(name));
+  if (!stats.firstFrameMs) { stats.firstFrameMs = Math.round(performance.now()); log('first_frame'); }
+  if (state !== 'drive') return;
+  stats.drawCalls = Math.max(stats.drawCalls, view.drawCalls());   // the peak, which is with the ghost on screen
+
+  $('clock').textContent = (run.tick / HZ).toFixed(1) + ' s';
+  const steer = recording.n ? recording.steer[recording.n - 1] : 0;
+  if (steer !== shownSteer) { shownSteer = steer; $('dot').style.left = 50 - steer / 127 * 50 + '%'; }
+
+  // frame rate over 1 s windows; stalls (tab hidden, app switch) do not count
+  if (raw > 0 && raw <= 0.1) { frames++; span += raw; }
+  if (span >= 1) {
+    stats.fps = Math.round(frames / span);
+    stats.minFps = stats.minFps ? Math.min(stats.minFps, stats.fps) : stats.fps;
+    // iOS Low Power Mode caps frames at 30, and fewer pixels would not raise that: leave the resolution alone.
+    const atCap = stats.fps >= 28 && stats.fps <= 31;
+    stats.capped = atCap && lastFps >= 28 && lastFps <= 31;
+    lastFps = stats.fps;
+    slow = stats.fps < 50 && !atCap ? slow + span : 0;
+    if (slow >= 2) { view.lowerResolution(); slow = 0; }
+    frames = 0; span = 0;
+  }
+}
+
+async function boot() {
+  checkReturn();
+  const res = await fetch('data/curves.json');
+  if (!res.ok) throw new Error('curves.json: ' + res.status);
+  curves = await res.json();
+  road = buildRoad();
+  const params = new URLSearchParams(location.search), fix = params.get('fix');
+  let index = faultIndex(Date.now(), params.get('d'));
+  if (!FAULTS[index]) index = faultIndex(Date.now());
+  fault = FAULTS[index];
+  faultNo = index + 1;
+  view = createView($('view'), road);
+  if (fix === 'good' || fault.parts.some(p => p.id === fix)) carName = fix;
+  drive(fix === 'good' ? {} : setupFor(fault, fix));
+  requestAnimationFrame(frame);
+  if (params.has('session')) openSession();
+}
+
+boot().catch(err => {
+  console.error(err);
+  ui.message('Could not start. Reload the page.');
+});
