@@ -332,6 +332,8 @@ export function mountClip(el, args, { filename, copyText, onShared }) {
     }
     const save = make('a', 'Save video', row);
     save.href = url; save.download = name;
+    // Measured in Gate 0: a download link does nothing inside Instagram on iPhone, so do not show a dead control there.
+    if (/Instagram/.test(navigator.userAgent) && /iPhone|iPad/.test(navigator.userAgent)) save.hidden = true;
     save.onclick = () => onShared('save');
     const copy = make('button', 'Copy result', el);
     copy.className = 'quiet';

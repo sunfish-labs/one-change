@@ -180,7 +180,7 @@ function frame(now) {
   if (state === 'question') ui.placeLabels(name => view.partPoint(name));
   if (!stats.firstFrameMs) { stats.firstFrameMs = Math.round(performance.now()); log('first_frame'); }
   if (state !== 'drive') return;
-  stats.drawCalls = view.drawCalls();
+  stats.drawCalls = Math.max(stats.drawCalls, view.drawCalls());   // the peak, which is with the ghost on screen
 
   $('clock').textContent = (run.tick / HZ).toFixed(1) + ' s';
   const steer = recording.n ? recording.steer[recording.n - 1] : 0;
