@@ -35,7 +35,7 @@ test('a recording replays to the same run, and a clip can be built from it', () 
 });
 
 test('workbench link keeps an existing query and hash', () => {
-  const tags = 'utm_source=onechange&utm_medium=game&utm_campaign=gate1&utm_content=rack';
+  const tags = 'utm_source=onechange&utm_medium=game&utm_campaign=onechange-rack&utm_content=rack';
   assert.equal(workbenchLink('https://example.com/p', 'rack'), `https://example.com/p?${tags}`);
   assert.equal(workbenchLink('https://example.com/p?a=1#h', 'rack'), `https://example.com/p?a=1&${tags}#h`);
 });

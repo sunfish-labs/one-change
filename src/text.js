@@ -14,8 +14,9 @@ export function resultLine(n, changes, firstTicks, ticks) {
   return `ONE CHANGE #${n} 🔧 ${changes} of 3 · ${d === 'Same time' ? 'same time as' : d + ' than'} broken`;
 }
 export function workbenchLink(base, faultId) {
+  // The shop keeps only utm_campaign on an order, so the game and the fault both go in it.
   const url = new URL(base);
-  for (const [k, v] of [['utm_source', 'onechange'], ['utm_medium', 'game'], ['utm_campaign', 'gate1'], ['utm_content', faultId]])
+  for (const [k, v] of [['utm_source', 'onechange'], ['utm_medium', 'game'], ['utm_campaign', 'onechange-' + faultId], ['utm_content', faultId]])
     url.searchParams.set(k, v);
   return url.href;
 }
