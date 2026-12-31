@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ONE CHANGE · Gate 0 clip test</title>
+<style>
+body{margin:0;padding:10px;background:#111;color:#eee;font:15px -apple-system,system-ui,Roboto,sans-serif}
+h1{font-size:15px;margin:0 0 8px}
+#cv{display:block;margin:0 auto;height:45vh;width:25.3125vh;max-width:100%;background:#333}
+button,select{font:inherit;color:#fff;background:#2b5fd9;border:0;border-radius:8px;min-height:48px}
+button:disabled{background:#333;color:#777}
+.big,select,textarea{display:block;width:100%;margin:8px 0;box-sizing:border-box}
+select{background:#333;padding:0 8px}
+.ask{display:none;margin:0 0 14px}
+.ask div{display:flex;gap:4px;margin-top:4px}
+.ask div button{flex:1;background:#444;padding:0}
+.ask div button.on{background:#1a8a4a}
+small{color:#aaa}
+#vid{display:none;width:100%;max-height:60vh;background:#000}
+#report{background:#000;color:#fff;font:10px/1.3 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;padding:6px;margin:8px 0}
+textarea{display:none;height:200px}
+select,textarea{font-size:16px}
+</style>
+<script>
+window.errs = [];
+function noteError(m) {
+  window.errs.push(String(m).slice(0, 200));
+  if (window.render) window.render();
+  else { var r = document.getElementById('report'); if (r) r.textContent = window.errs.join('\n'); }
+}
+window.onerror = function (m, src, line) { noteError(m + ' @' + line); };
+window.addEventListener('unhandledrejection', function (e) {
+  var r = e.reason; noteError('rejection ' + (r && r.name) + ': ' + (r && r.message || r));
+});
+</script>
+</head>
+<body>
+<h1>ONE CHANGE · Gate 0 clip test</h1>
+<canvas id="cv" width="720" height="1280"></canvas>
+<p id="status">Starting…</p>
+
+<small>Count every tap, starting with the button here and including taps in the share sheet.</small>
+<button class="big path" id="p1" disabled>1. Share video</button><div class="ask" id="a1"></div>
+<button class="big path" id="p2" disabled>2. Share video + text</button><div class="ask" id="a2"></div>
+<button class="big path" id="p3" disabled>3. Download</button><div class="ask" id="a3"></div>
+<button class="big path" id="p4" disabled>4. Play here (long-press to save)</button>
+<video id="vid" controls playsinline muted loop></video>
+<div class="ask" id="a4"></div>
+
+<label>Clip used by the buttons<select id="pick" disabled></select></label>
+
+<pre id="report"></pre>
+<button class="big" id="copy">Copy report</button>
+<textarea id="ta" readonly></textarea>
+<p>Screenshot this block and send it back.</p>
+
+<script src="mp4-muxer.min.js"></script>
+<script>
+var W = 720, H = 1280, FPS = 30, FRAMES = 240, BUMP = 51;
+var SHARE_TEXT = 'ONE CHANGE #0 🔧 2 of 3 · 1.84 s faster than broken';
+
+// ---------- fake replay: pure function of the frame index, 720x1280 ----------
+function drawHalf(ctx, f, top, label, broken) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, top, W, 640); ctx.clip();
+  ctx.fillStyle = '#222'; ctx.fillRect(0, top, W, 640);
+  ctx.fillStyle = '#555'; ctx.fillRect(150, top, 420, 640);
+  ctx.fillStyle = '#999'; ctx.fillRect(150, top, 8, 640); ctx.fillRect(562, top, 8, 640);
+  for (var y = (f * 10) % 80 - 80; y < 640; y += 80) ctx.fillRect(357, top + y, 6, 40);
+  var carY = top + 470;
+  var bumpY = carY + (f - BUMP) * 10;
+  ctx.fillStyle = '#ddd'; ctx.fillRect(150, bumpY - 16, 420, 32);
+
+  var t = Math.max(0, f - BUMP) / FPS;
+  var x = 0, yaw = 0, steer = 0;
+  if (broken && f > BUMP) {
+    x = 130 * (1 - Math.exp(-3 * t)) + 70 * Math.sin(9 * t) * Math.exp(-1.1 * t);
+    yaw = 0.4 * Math.sin(9 * t + 0.6) * Math.exp(-1.1 * t);
+    steer = 0.7 * Math.sin(12 * t) * Math.exp(-0.7 * t);
+  }
+  ctx.translate(360 + x, carY);
+  ctx.rotate(yaw);
+  ctx.fillStyle = '#aaa'; ctx.fillRect(-50, -90, 100, 180);
+  ctx.fillStyle = '#777'; ctx.fillRect(-36, -30, 72, 70);
+  var wheels = [[-64, -58, steer], [64, -58, steer], [-64, 58, 0], [64, 58, 0]];
+  for (var i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.translate(wheels[i][0], wheels[i][1]); ctx.rotate(wheels[i][2]);
+    ctx.fillStyle = '#0a0a0a'; ctx.fillRect(-14, -28, 28, 56);
+    ctx.restore();
+  }
+  ctx.restore();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.font = 'bold 44px sans-serif'; ctx.fillText(label, 20, top + 70);
+}
+function drawFrame(ctx, f) {
+  drawHalf(ctx, f, 0, 'BEFORE', true);
+  drawHalf(ctx, f, 640, 'AFTER', false);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 637, W, 6);
+  if (f >= 150) {
+    ctx.fillStyle = '#000'; ctx.fillRect(60, 580, 600, 120);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold 80px sans-serif'; ctx.fillText('1.84 s faster', 360, 640);
+  }
+  ctx.fillStyle = '#fff'; ctx.textBaseline = 'top'; ctx.textAlign = 'right';
+  ctx.font = '28px sans-serif'; ctx.fillText('ONE CHANGE #0', 700, 20);
+  ctx.font = '18px sans-serif'; ctx.fillText('f' + f, 700, 1250);
+}
+
+// ---------- report ----------
+function $(id) { return document.getElementById(id); }
+function errText(e) { return (e && e.name || 'Error') + ': ' + String(e && e.message || e).slice(0, 120); }
+function attempt(fn) { try { return fn(); } catch (e) { return 'ERR ' + errText(e); } }
+function yn(v) { return v ? 'y' : 'n'; }
+
+var probes = [];
+var enc = { A: 'waiting', B: 'waiting', C: 'waiting' };
+var clips = {};          // id -> {blob, file, url, name, mime}
+var chosen = null;       // id in use
+var auto = null;         // first success in A, B, C order
+var canShareFiles = '-';
+var paths = {};          // "n clip" -> {result, taps}
+var last = {};           // n -> key of the latest press
+var started = new Date().toISOString();
+
+var PB = ['video/mp4;codecs=avc1.42E01F', 'video/mp4;codecs=avc1', 'video/mp4'];
+var PC = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+function supported(m) { return typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m); }
+
+window.render = function () {
+  var lines = ['OC gate0 ' + started].concat(probes);
+  ['A', 'B', 'C'].forEach(function (k) { lines.push(k + ' ' + { A: 'WebCodecs', B: 'MR mp4', C: 'MR webm' }[k] + ': ' + enc[k]); });
+  lines.push('auto=' + (auto || '-') + ' using=' + (chosen || '-') + ' canShare(files)=' + canShareFiles);
+  Object.keys(paths).sort().forEach(function (k) {
+    var p = paths[k];
+    lines.push(k + ': ' + p.result + ' | taps=' + (p.taps || '?'));
+  });
+  window.errs.forEach(function (e) { lines.push('! ' + e); });
+  lines.push('UA ' + navigator.userAgent);
+  $('report').textContent = lines.join('\n');
+};
+
+function probe() {
+  var ua = navigator.userAgent;
+  var box = /Instagram/.test(ua) ? 'Instagram' : /musical_ly|BytedanceWebview|TikTok|trill/.test(ua) ? 'TikTok' : /FBAN|FBAV/.test(ua) ? 'Facebook' : 'browser';
+  var m, os = 'desktop';
+  if (/iPhone|iPad|iPod/.test(ua)) { m = ua.match(/OS (\d+(_\d+)*)/); os = 'iOS ' + (m ? m[1].replace(/_/g, '.') : '?'); }
+  else if (/Android/.test(ua)) { m = ua.match(/Android (\d+(\.\d+)*)/); os = 'Android ' + (m ? m[1] : '?'); }
+  else if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) os = 'iOS (desktop UA)';
+  probes.push('in=' + box + ' os=' + os);
+  probes.push('secure=' + yn(window.isSecureContext) + ' proto=' + location.protocol + ' dpr=' + window.devicePixelRatio + ' scr=' + screen.width + 'x' + screen.height);
+  probes.push('VEnc=' + typeof window.VideoEncoder + ' VFrame=' + typeof window.VideoFrame);
+  probes.push('OffCanvas=' + typeof window.OffscreenCanvas + ' MRec=' + typeof window.MediaRecorder);
+  probes.push('capStream=' + yn(HTMLCanvasElement.prototype.captureStream) + ' share=' + typeof navigator.share + ' canShare=' + typeof navigator.canShare);
+  probes.push('a.download=' + yn('download' in document.createElement('a')) + ' clip.write=' + typeof (navigator.clipboard && navigator.clipboard.writeText) + ' Mp4Muxer=' + typeof window.Mp4Muxer);
+  probes.push('mp4 [42E01F,avc1,plain]=' + PB.map(function (t) { return attempt(function () { return yn(supported(t)); }); }).join(','));
+  probes.push('webm [vp9,vp8,plain]=' + PC.map(function (t) { return attempt(function () { return yn(supported(t)); }); }).join(','));
+}
+
+// ---------- on-screen playback ----------
+var cv = $('cv'), playStart = performance.now(), shown = -1, hidSinceStart = false;
+function paint(screenCtx) {
+  var f = Math.floor(Math.max(0, performance.now() - playStart) * FPS / 1000) % FRAMES;
+  if (f !== shown) { drawFrame(screenCtx, f); shown = f; }
+}
+function play() {
+  var ctx = cv.getContext('2d');
+  (function tick() { paint(ctx); requestAnimationFrame(tick); })();
+}
+document.addEventListener('visibilitychange', function () { if (document.hidden) hidSinceStart = true; });
+
+// ---------- encoder A: WebCodecs + mp4-muxer ----------
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+async function supportedConfigs(job) {
+  var sizes = [[720, 1280], [540, 960]];
+  var codecs = ['avc1.42001f', 'avc1.420028', 'avc1.4d0028', 'avc1.640028'];
+  var accel = ['no-preference', 'prefer-software'];
+  var lastErr = null, out = [];
+  for (var s = 0; s < sizes.length; s++) for (var c = 0; c < codecs.length; c++) for (var h = 0; h < accel.length; h++) {
+    if (job.cancel) throw new Error('cancelled');
+    var cfg = { codec: codecs[c], width: sizes[s][0], height: sizes[s][1], bitrate: 4000000, framerate: FPS, hardwareAcceleration: accel[h], avc: { format: 'avc' } };
+    try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) out.push(cfg); }
+    catch (e) { lastErr = e; }
+  }
+  if (!out.length) throw lastErr || new Error('no H.264 config supported');
+  return out;
+}
+
+async function webCodecs(job) {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') throw new Error('unsupported (no VideoEncoder/VideoFrame)');
+  if (typeof Mp4Muxer === 'undefined') throw new Error('mp4-muxer.min.js did not load');
+  // isConfigSupported can say yes and the encode still fail (seen on Android), so try each in turn.
+  var cfgs = await supportedConfigs(job), err = null;
+  for (var k = 0; k < cfgs.length; k++) {
+    try { return await encodeWith(cfgs[k], job); }
+    catch (e) { err = e; if (job.cancel) break; job.info += ' FAILED(' + errText(e).slice(0, 60) + '), then '; }
+  }
+  throw err;
+}
+
+async function encodeWith(cfg, job) {
+  job.info += cfg.codec + ' ' + cfg.width + 'x' + cfg.height + ' ' + cfg.hardwareAcceleration;
+
+  var canvas = null, ctx = null;
+  try { canvas = new OffscreenCanvas(cfg.width, cfg.height); ctx = canvas.getContext('2d'); } catch (e) {}
+  if (!ctx) {
+    canvas = document.createElement('canvas'); canvas.width = cfg.width; canvas.height = cfg.height;
+    ctx = canvas.getContext('2d');
+  }
+  ctx.setTransform(cfg.width / W, 0, 0, cfg.height / H, 0, 0);
+
+  var muxer = new Mp4Muxer.Muxer({
+    target: new Mp4Muxer.ArrayBufferTarget(),
+    video: { codec: 'avc', width: cfg.width, height: cfg.height, frameRate: FPS },
+    fastStart: 'in-memory'
+  });
+  var failed = null;
+  var encoder = new VideoEncoder({
+    output: function (chunk, meta) { try { muxer.addVideoChunk(chunk, meta); } catch (e) { failed = e; } },
+    error: function (e) { failed = e; }
+  });
+  try {
+    encoder.configure(cfg);
+    var viaBitmap = false;
+    for (var i = 0; i < FRAMES; i++) {
+      if (failed) throw failed;
+      if (job.cancel) throw new Error('cancelled');
+      drawFrame(ctx, i);
+      var at = { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) };
+      var frame = null;
+      if (!viaBitmap) {
+        try { frame = new VideoFrame(canvas, at); }
+        catch (e) { viaBitmap = true; job.info += ' viaBitmap'; }
+      }
+      if (!frame) {
+        var bmp = await createImageBitmap(canvas);
+        frame = new VideoFrame(bmp, at);
+        bmp.close();
+      }
+      try { encoder.encode(frame, { keyFrame: i % 30 === 0 }); }
+      finally { frame.close(); }
+      while (encoder.encodeQueueSize > 2 && !failed && !job.cancel) await sleep(4);
+      if (i % 8 === 7) await sleep(0);   // let playback and the timeout run
+    }
+    await encoder.flush();
+    if (failed) throw failed;
+    muxer.finalize();
+    return new Blob([muxer.target.buffer], { type: 'video/mp4' });
+  } finally {
+    if (encoder.state !== 'closed') encoder.close();
+  }
+}
+
+function withTimeout(promise, ms, onTimeout) {
+  return new Promise(function (resolve, reject) {
+    var t = setTimeout(function () {
+      onTimeout();
+      var e = new Error('no result after ' + ms + ' ms'); e.name = 'TimeoutError'; reject(e);
+    }, ms);
+    promise.then(function (v) { clearTimeout(t); resolve(v); }, function (e) { clearTimeout(t); reject(e); });
+  });
+}
+
+// ---------- encoders B and C: MediaRecorder on the visible canvas ----------
+async function record(job, candidates) {
+  if (typeof MediaRecorder === 'undefined') throw new Error('unsupported (no MediaRecorder)');
+  if (!cv.captureStream) throw new Error('unsupported (no canvas.captureStream)');
+  var mime = candidates.filter(supported)[0];
+  if (!mime) throw new Error('unsupported (no mime type)');
+  job.info = 'asked ' + mime;
+  var stream = cv.captureStream(FPS);
+  try {
+    var rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4000000 });
+    var parts = [];
+    var done = new Promise(function (resolve, reject) {
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) parts.push(e.data); };
+      rec.onerror = function (e) { reject(e.error || new Error('recorder error')); };
+      rec.onstop = resolve;
+    });
+    playStart = performance.now(); shown = -1; hidSinceStart = document.hidden;
+    paint(cv.getContext('2d'));
+    rec.start();
+    var stopper = setTimeout(function () {
+      if (rec.state !== 'inactive') rec.stop();
+    }, FRAMES * 1000 / FPS);
+    try { await withTimeout(done, FRAMES * 1000 / FPS + 8000, function () {}); }
+    finally { clearTimeout(stopper); if (rec.state !== 'inactive') rec.stop(); }
+    if (rec.mimeType) job.info += ' got ' + rec.mimeType;
+    if (hidSinceStart) job.info += ' (PAGE WAS HIDDEN)';
+    return new Blob(parts, { type: mime.split(';')[0] });
+  } finally {
+    stream.getTracks().forEach(function (t) { t.stop(); });
+  }
+}
+
+async function run(id, fn, ms) {
+  var job = { info: '', cancel: false };
+  var t0 = performance.now();
+  enc[id] = 'running';
+  setStatus(); render();
+  function took() { return Math.round(performance.now() - t0) + 'ms'; }
+  try {
+    var work = fn(job);
+    var blob = await (ms ? withTimeout(work, ms, function () { job.cancel = true; }) : work);
+    if (!blob.size) throw new Error('empty file (0 bytes)');
+    var name = 'one-change-0.' + (blob.type === 'video/mp4' ? 'mp4' : 'webm');
+    var clip = { blob: blob, name: name, mime: blob.type, url: URL.createObjectURL(blob), file: null };
+    try { clip.file = new File([blob], name, { type: blob.type }); } catch (e) { noteError('File() ' + errText(e)); }
+    clips[id] = clip;
+    enc[id] = 'ok ' + took() + ' ' + blob.size + 'B ' + blob.type + ' | ' + job.info;
+    if (!auto || id < auto) auto = id;
+  } catch (e) {
+    enc[id] = 'FAIL ' + took() + ' ' + errText(e) + (job.info ? ' | ' + job.info : '');
+  }
+  setStatus(); render();
+}
+
+function setStatus(final) {
+  var s = ['A', 'B', 'C'].map(function (k) { return k + ' ' + enc[k].split(' ')[0]; }).join(' · ');
+  if (chosen) s += ' — using ' + chosen + ', ' + (clips[chosen].blob.size / 1e6).toFixed(2) + ' MB';
+  else if (final) s += ' — no clip could be made';
+  else s += ' — wait, keep this page open (about 20 s)';
+  $('status').textContent = s;
+}
+
+function choose(id) {
+  chosen = id;
+  var clip = clips[id];
+  canShareFiles = typeof navigator.canShare !== 'function' ? 'no canShare' :
+    !clip.file ? 'no File' : attempt(function () { return yn(navigator.canShare({ files: [clip.file] })); });
+  $('vid').style.display = 'none';
+  $('vid').removeAttribute('src');
+  setStatus(); render();
+}
+
+// ---------- save paths (no await before navigator.share) ----------
+var NAMES = { 1: 'share', 2: 'share+text', 3: 'download', 4: 'play' };
+function press(n) {
+  var id = chosen, clip = clips[id], key = n + ' ' + NAMES[n] + ' [' + id + ']';
+  var rec = paths[key] = paths[key] || { result: '', taps: '' };
+  last[n] = key;
+  function log(text) { rec.result = text; render(); }
+  try {
+    if (n < 3) {
+      if (typeof navigator.share !== 'function') log('no navigator.share');
+      else if (!clip.file) log('no File object');
+      else {
+        var data = { files: [clip.file] };
+        if (n === 2) data.text = SHARE_TEXT;
+        var p = navigator.share(data);
+        log('called, pending');
+        p.then(function () { log('resolved'); }, function (e) { log((e && e.name === 'AbortError' ? 'sheet opened, user cancelled: ' : 'rejected ') + errText(e)); });
+      }
+    } else if (n === 3) {
+      var a = document.createElement('a');
+      a.href = clip.url; a.download = clip.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      log('triggered');
+    } else {
+      var v = $('vid');
+      v.onloadedmetadata = function () { log('metadata dur=' + v.duration + ' ' + v.videoWidth + 'x' + v.videoHeight); };
+      v.onerror = function () { log('video error code=' + (v.error && v.error.code)); };
+      v.style.display = 'block';
+      v.src = clip.url;
+      log('triggered');
+      var pl = v.play();
+      if (pl) pl.catch(function () {});
+    }
+  } catch (e) { log('threw ' + errText(e)); }
+  showAsk(n);
+}
+
+function showAsk(n) {
+  var box = $('a' + n);
+  box.style.display = 'block';
+  box.innerHTML = '<small>Did the video reach your Photos / Gallery?</small><div></div>';
+  ['1 tap', '2 taps', '3 taps', '4+ taps', 'No'].forEach(function (label) {
+    var b = document.createElement('button');
+    b.textContent = label;
+    if (paths[last[n]].taps === label) b.className = 'on';
+    b.onclick = function () { paths[last[n]].taps = label; showAsk(n); render(); };
+    box.lastChild.appendChild(b);
+  });
+}
+
+$('copy').onclick = function () {
+  var text = $('report').textContent;
+  function byHand() {
+    var ta = $('ta');
+    ta.value = text; ta.style.display = 'block'; ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+    $('copy').textContent = 'Selected below: copy it by hand';
+  }
+  try {
+    navigator.clipboard.writeText(text).then(function () { $('copy').textContent = 'Copied'; }, byHand);
+  } catch (e) { byHand(); }
+};
+[1, 2, 3, 4].forEach(function (n) { $('p' + n).onclick = function () { press(n); }; });
+$('pick').onchange = function () { choose($('pick').value); };
+
+async function main() {
+  try { probe(); } catch (e) { noteError('probe ' + errText(e)); }
+  render();
+  try { play(); } catch (e) { noteError('playback ' + errText(e)); }
+  // One at a time so they don't skew each other's result.
+  await run('A', webCodecs, 30000);
+  await run('B', function (job) { return record(job, PB); });
+  await run('C', function (job) { return record(job, PC); });
+  // Buttons unlock only now: a share sheet opened mid-recording would spoil B and C.
+  var ids = Object.keys(clips).sort();
+  if (!ids.length) { setStatus(true); return; }
+  ids.forEach(function (id) {
+    var o = document.createElement('option');
+    o.value = id;
+    o.textContent = id + ' · ' + clips[id].name + ' · ' + (clips[id].blob.size / 1e6).toFixed(2) + ' MB';
+    $('pick').appendChild(o);
+  });
+  $('pick').disabled = false;
+  choose(auto);
+  [1, 2, 3, 4].forEach(function (n) { $('p' + n).disabled = false; });
+}
+main();
+</script>
+</body>
+</html>
