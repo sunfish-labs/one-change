@@ -228,6 +228,7 @@ async function webCodecs(job) {
 }
 
 async function encodeWith(cfg, job) {
+  hidSinceStart = document.hidden;
   job.info += cfg.codec + ' ' + cfg.width + 'x' + cfg.height + ' ' + cfg.hardwareAcceleration;
 
   var canvas = null, ctx = null;
@@ -250,7 +251,7 @@ async function encodeWith(cfg, job) {
   });
   try {
     encoder.configure(cfg);
-    var viaBitmap = false;
+    var viaBitmap = false, waits = 0, waited = 0;   // where the time went, for the report
     for (var i = 0; i < FRAMES; i++) {
       if (failed) throw failed;
       if (job.cancel) throw new Error('cancelled');
@@ -268,12 +269,16 @@ async function encodeWith(cfg, job) {
       }
       try { encoder.encode(frame, { keyFrame: i % 30 === 0 }); }
       finally { frame.close(); }
-      while (encoder.encodeQueueSize > 2 && !failed && !job.cancel) await sleep(4);
+      var w0 = performance.now();
+      while (encoder.encodeQueueSize > 2 && !failed && !job.cancel) { await sleep(4); waits++; }
+      waited += performance.now() - w0;
       if (i % 8 === 7) await sleep(0);   // let playback and the timeout run
     }
     await encoder.flush();
     if (failed) throw failed;
     muxer.finalize();
+    job.info += ' waits=' + waits + '/' + Math.round(waited) + 'ms';
+    if (hidSinceStart) job.info += ' (PAGE WAS HIDDEN)';   // hidden tabs clamp the timers below to about 1 s
     return new Blob([muxer.target.buffer], { type: 'video/mp4' });
   } finally {
     if (encoder.state !== 'closed') encoder.close();
