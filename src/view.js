@@ -668,8 +668,9 @@ export function createView(canvas, road, line) {
   const lastAt = [null, null, null, null];
   // Sparks from under the floor while the car rides its bump stops. run.stops is the sim's own count of ticks
   // spent there, so a ride height or damper change moves this with the physics. One landing does not light it:
-  // every fixed car touches its stops for 7 ticks where the ripples end, the sinking car for over 400.
-  const SPARKS = 72, GRIND = 12, sparks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
+  // with 20 wobbly drivers the pile-up peaks at 9 ticks on every fixed car, 13 on car 1's wrong parts, 33 to 52
+  // on the sinking car and its two wrong parts. GRIND sits between.
+  const SPARKS = 72, GRIND = 16, sparks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({ color: 0xffb84a, map: softDot(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), SPARKS);
   sparks.frustumCulled = false;
   const spark = Array.from({ length: SPARKS }, () => ({ age: 9, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));

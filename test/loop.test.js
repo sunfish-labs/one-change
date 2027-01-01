@@ -125,7 +125,7 @@ test('the clip shows tire marks and sparks on the broken car and not on the fixe
     const fault = FAULTS.find(f => f.id === id), first = drive(fault, null);
     return buildClip({ road, curves, fault, first, attempt: drive(fault, part), text: '' }).halves;
   };
-  const sparking = h => { let most = 0; for (let t = 48; t < h.data.length / 16; t += 8) { let n = 0; for (let k = t - 48; k <= t; k++) n += h.data[k * 16 + 15]; most = Math.max(most, n); } return most > 12; };
+  const sparking = h => { let most = 0; for (let t = 48; t < h.data.length / 16; t += 8) { let n = 0; for (let k = t - 48; k <= t; k++) n += h.data[k * 16 + 15]; most = Math.max(most, n); } return most > 16; };
   const [spun, held] = halves('rearbar', 'rearBar');
   assert.ok(spun.marks.length > 20 && held.marks.length === 0, `spin ${spun.marks.length} marks, fixed ${held.marks.length}`);
   assert.ok(spun.marks.every(([, s0, d0, s1, d1]) => Math.hypot(s1 - s0, d1 - d0) < 4), 'no mark jumps across a put-back');

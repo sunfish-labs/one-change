@@ -193,7 +193,7 @@ export function drawFrame(ctx, clip, f) {
     ctx.fillStyle = '#1d2530'; ctx.fillRect(360 * side, 870, 360, 280);
     let onStop = 0;   // the 3D view's rule: more than a single landing
     for (let t = Math.max(0, half.ticks[f] - 48); t <= half.ticks[f]; t++) onStop += half.data[t * F + 15];
-    drawRear(ctx, v, cx, onStop > 12, f);
+    drawRear(ctx, v, cx, onStop > 16, f);
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.font = 'bold 60px sans-serif'; ctx.fillText(side ? 'AFTER' : 'BEFORE', cx, 40);
     ctx.restore();
