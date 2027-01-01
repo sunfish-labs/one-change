@@ -5,13 +5,16 @@ import { createRun, HZ, CAR, PLANKS, RIPPLES } from './sim.js';
 const W = 720, H = 1280, FPS = 30, FRAMES = 240;
 
 // ---------- pure: states and lookup ----------
-const F = 14;   // per tick: s d hx hy angle[4] z roll c[4]
+const F = 16;   // per tick: s d hx hy angle[4] z roll c[4] sliding onStop
 export function replay(road, curves, setup, rec) {
   const run = createRun(road, curves, setup), data = new Float32Array(rec.n * F);
-  let n = 0;
+  let n = 0, stops = 0;
   while (n < rec.n && !run.finished) {
     run.step(rec.steer[n], rec.brake[n] === 1);
-    data.set([run.s, run.d, run.hx, run.hy, ...run.angle, run.z, run.roll, ...run.c], n * F);
+    // the same two rules as the 3D view: a slide leaves tire marks, a wheel on its bump stop throws sparks
+    const sliding = run.vx > 3 && Math.abs(run.vy) / Math.max(run.vx, 4) > 0.18 && !(run.off[2] && run.off[3]);
+    data.set([run.s, run.d, run.hx, run.hy, ...run.angle, run.z, run.roll, ...run.c, sliding ? 1 : 0, run.stops > stops ? 1 : 0], n * F);
+    stops = run.stops;
     n++;
   }
   const s = new Float32Array(n);
@@ -49,6 +52,22 @@ export function topView(road, at, cx, cy, k) {
   return { xy, tx, ty };
 }
 
+// Tire marks from the rear wheels while the car slides: [tick, s0, d0, s1, d1], one piece every 8 ticks.
+export function skidMarks(road, data, n) {
+  const out = [], ht = CAR.track / 2;
+  let last = null;
+  for (let t = 0; t < n; t += 8) {
+    const o = t * F;
+    if (!data[o + 14]) { last = null; continue; }
+    const s = data[o], d = data[o + 1], i = Math.max(0, Math.min(road.n - 1, Math.floor(s / road.ds)));
+    const along = data[o + 2] * road.TX[i] + data[o + 3] * road.TY[i], across = data[o + 3] * road.TX[i] - data[o + 2] * road.TY[i];
+    const now = [-1, 1].map(l => [s - CAR.b * along - l * ht * across, d - CAR.b * across + l * ht * along]);
+    if (last && Math.abs(s - last.s) < 3) now.forEach((p, w) => out.push([t, last.at[w][0], last.at[w][1], p[0], p[1]]));   // a bigger jump is a put-back
+    last = { s, at: now };
+  }
+  return out;
+}
+
 // ---------- drawing ----------
 function poly(ctx, pts, color) {
   ctx.beginPath();
@@ -67,11 +86,15 @@ function strip(ctx, view, s0, s1, d0, d1, color) {
   poly(ctx, a.concat(b.reverse()), color);
 }
 
-function drawTop(ctx, road, v, at, cx) {
+function drawTop(ctx, road, v, at, cx, marks, tick) {
   const k = 38, cy = 620, s = v(0), d = v(1), H2 = road.half;
   // keep a car that has run wide inside its half: past 3 m the road slides instead
   const view = topView(road, at, cx + (d - Math.max(-3, Math.min(3, d))) * k, cy, k);
   const lo = at - 9, hi = at + 18;
+  for (let p = Math.floor(lo / 2) * 2; p < hi; p += 2) {   // gravel outside each bend, as in the 3D view
+    const i = Math.max(0, Math.min(road.n - 9, Math.floor(p / road.ds))), cross = road.TX[i] * road.TY[i + 8] - road.TY[i] * road.TX[i + 8];
+    if (Math.abs(cross) > 1e-3) strip(ctx, view, p, p + 2.1, -Math.sign(cross) * H2, -Math.sign(cross) * (H2 + 28), '#d8c79c');
+  }
   strip(ctx, view, lo, hi, -H2, H2, '#41464e');
   for (let p = Math.floor(lo / 2) * 2; p < hi; p += 2) {   // kerbs where the road bends, as in the 3D view
     const i = Math.max(0, Math.min(road.n - 9, Math.floor(p / road.ds)));
@@ -89,6 +112,16 @@ function drawTop(ctx, road, v, at, cx) {
       if ((col + n) % 2 === 0) strip(ctx, view, s0, s0 + PLANKS.len, col * PLANKS.width, (col + 1) * PLANKS.width, '#e2c48a');
   });
 
+  ctx.strokeStyle = 'rgba(8,9,11,0.55)'; ctx.lineWidth = 0.28 * k; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const [t, s0, d0, s1, d1] of marks) {
+    if (t > tick) break;
+    if (s1 < lo || s1 > hi) continue;
+    const p = view.xy(s0, d0), q = view.xy(s1, d1);
+    ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]);
+  }
+  ctx.stroke();
+
   const [x, y] = view.xy(s, d), a = CAR.a * k, b = CAR.b * k, ht = CAR.track / 2 * k;
   const psi = Math.atan2(view.tx * v(3) - view.ty * v(2), view.tx * v(2) + view.ty * v(3));
   ctx.save();
@@ -105,6 +138,7 @@ function drawTop(ctx, road, v, at, cx) {
   }
   shape([[0.134, 1.78], [0.17, 1.35], [0.23, 0.9], [0.27, 0.45], [0.28, -0.1], [0.26, -0.42], [0.2, -0.9], [0.16, -1.25], [0.11, -1.62]], '#2457d6');
   shape([[0.06, 2.27], [0.10, 2.05], [0.134, 1.78]], '#f4f5f7');                         // nose cone
+  shape([[0.06, 1.78], [0.075, 1.35], [0.1, 0.9], [0.12, 0.45], [0.12, -0.42], [0.09, -0.9], [0.07, -1.25], [0.05, -1.62]], '#f4f5f7');   // stripe
   shape([[0.13, 0.42], [0.17, 0.1], [0.17, -0.36]], '#16181c');                          // cockpit
   ctx.fillStyle = '#f4f5f7'; ctx.beginPath(); ctx.arc(0, 0.13 * k, 0.125 * k, 0, 7); ctx.fill();   // helmet
   [[-ht, -a], [ht, -a], [-ht, b], [ht, b]].forEach(([wx, wy], i) => {
@@ -118,7 +152,7 @@ function drawTop(ctx, road, v, at, cx) {
 }
 
 // Seen from behind, vertical motion 4x. Front wheels are drawn smaller, behind the rears.
-function drawRear(ctx, v, cx) {
+function drawRear(ctx, v, cx, sparks, f) {
   const k = 150, ground = 1080, R = 0.3 * k, up = 4 * k, z = v(8), roll = v(9);
   ctx.fillStyle = '#777'; ctx.fillRect(cx - 170, ground, 340, 3);
   for (const i of [0, 1, 2, 3]) {
@@ -135,7 +169,16 @@ function drawRear(ctx, v, cx) {
   box(ctx, 0, -0.5 * k, 1.0 * k, 0.05 * k, '#2457d6');                                   // rear wing and its endplates
   for (const side of [-1, 1]) box(ctx, side * 0.5 * k, -0.36 * k, 0.04 * k, 0.4 * k, '#f4f5f7');
   ctx.restore();
-  ctx.strokeStyle = '#ff8a00'; ctx.lineWidth = 3; ctx.setLineDash([12, 10]);
+  if (sparks) {   // riding the bump stops: sparks from under the floor
+    ctx.strokeStyle = '#ffc04a'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let j = 0; j < 8; j++) {
+      const r = ((f * 7 + j * 37) % 19) / 18 - 0.5, len = 16 + ((f * 3 + j * 5) % 7) * 6, x0 = cx + r * 170;
+      ctx.moveTo(x0, ground - 5); ctx.lineTo(x0 + Math.sign(r || 1) * len, ground - 5 - len * 0.55);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#ff8a00'; ctx.lineWidth = 3; ctx.lineCap = 'butt'; ctx.setLineDash([12, 10]);
   ctx.beginPath(); ctx.moveTo(cx - 170, ride); ctx.lineTo(cx + 170, ride); ctx.stroke();
   ctx.setLineDash([]);
 }
@@ -146,9 +189,11 @@ export function drawFrame(ctx, clip, f) {
     const base = half.ticks[f] * F, v = i => half.data[base + i], cx = 180 + 360 * side;
     ctx.save();
     ctx.beginPath(); ctx.rect(360 * side, 0, 360, 1150); ctx.clip();
-    drawTop(ctx, clip.road, v, clip.distances[f], cx);
+    drawTop(ctx, clip.road, v, clip.distances[f], cx, half.marks, half.ticks[f]);
     ctx.fillStyle = '#1d2530'; ctx.fillRect(360 * side, 870, 360, 280);
-    drawRear(ctx, v, cx);
+    let onStop = 0;   // the 3D view's rule: more than a single landing
+    for (let t = Math.max(0, half.ticks[f] - 48); t <= half.ticks[f]; t++) onStop += half.data[t * F + 15];
+    drawRear(ctx, v, cx, onStop > 12, f);
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.font = 'bold 60px sans-serif'; ctx.fillText(side ? 'AFTER' : 'BEFORE', cx, 40);
     ctx.restore();
@@ -166,7 +211,7 @@ export function drawFrame(ctx, clip, f) {
 export function buildClip({ road, curves, fault, first, attempt, text }) {
   const before = replay(road, curves, first.setup, first.rec), after = replay(road, curves, attempt.setup, attempt.rec);
   const distances = clipDistances(before.s, fault.clipStart);
-  return { road, distances, text, halves: [before, after].map(r => ({ data: r.data, ticks: ticksAt(r.s, distances) })) };
+  return { road, distances, text, halves: [before, after].map(r => ({ data: r.data, ticks: ticksAt(r.s, distances), marks: skidMarks(road, r.data, r.n) })) };
 }
 
 // ---------- encoding ----------

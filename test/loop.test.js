@@ -113,3 +113,22 @@ test('a one-tick win over the rival reads as a win, and only a dead heat reads a
   assert.equal(rivalText(5001, 5000, 1), 'Rival 2 of 3 ahead by 0.01 s');
   assert.equal(rivalText(5000, 5000, 2), 'Level with rival 3 of 3');
 });
+
+test('the clip shows tire marks and sparks on the broken car and not on the fixed one', () => {
+  const drive = (fault, part) => {
+    const setup = setupFor(fault, part), run = createRun(road, curves, setup);
+    const rec = { steer: new Int8Array(10800), brake: new Uint8Array(10800), n: 0 };
+    while (!run.finished) { rec.steer[rec.n] = driverSteer(road, run); run.step(rec.steer[rec.n], false); rec.n++; }
+    return { setup, rec };
+  };
+  const halves = (id, part) => {
+    const fault = FAULTS.find(f => f.id === id), first = drive(fault, null);
+    return buildClip({ road, curves, fault, first, attempt: drive(fault, part), text: '' }).halves;
+  };
+  const sparking = h => { let most = 0; for (let t = 48; t < h.data.length / 16; t += 8) { let n = 0; for (let k = t - 48; k <= t; k++) n += h.data[k * 16 + 15]; most = Math.max(most, n); } return most > 12; };
+  const [spun, held] = halves('rearbar', 'rearBar');
+  assert.ok(spun.marks.length > 20 && held.marks.length === 0, `spin ${spun.marks.length} marks, fixed ${held.marks.length}`);
+  assert.ok(spun.marks.every(([, s0, d0, s1, d1]) => Math.hypot(s1 - s0, d1 - d0) < 4), 'no mark jumps across a put-back');
+  const [sank, rode] = halves('rebound', 'dampers');
+  assert.ok(sparking(sank) && !sparking(rode));
+});
