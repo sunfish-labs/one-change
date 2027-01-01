@@ -5,7 +5,7 @@ import { selfTest, EXPECTED } from './selftest.js';
 import { createView } from './view.js';
 import * as ui from './ui.js';
 import { lockedStars, nextStreak, resultLine, rivalText, shareText, starRow, verdict } from './text.js';
-import { log, events, checkReturn } from './log.js';
+import { log, events, checkReturn, id as visitId, visit, isLocal } from './log.js';
 import { createSound } from './sound.js';
 import { SOUND, LOOKS } from './config.js';
 
@@ -27,7 +27,10 @@ const pointers = new Set(), keys = new Set();
 let steerId = null, startX = 0, touchSteer = 0, keySteer = 0;
 let run, view, road, curves, fault, faultNo, carDay, clipEnd = 0;
 const params = new URLSearchParams(location.search);
-const auto = params.has('auto'), all = params.has('all');   // ?all: one link for every car
+const auto = isLocal() && params.has('auto'), all = params.has('all');   // ?all: one link for every car; ?auto is local only
+visit.link = all ? 'all' : params.has('d') ? 'd' : 'day';
+visit.src = (params.get('s') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 16);
+visit.build = location.pathname.split('/').slice(0, -1).filter(Boolean).slice(-2).join('/').toLowerCase().replace(/[^a-z0-9./-]/g, '').slice(0, 16);
 let state = 'drive', recording, setup;
 let first = null;      // the first broken run { setup, rec, ticks }: never overwritten
 let best = null;       // quickest run of the fixed car, in ticks
@@ -134,6 +137,8 @@ function loadCar(index) {
   first = best = solve = ghost = part = null;
   carName = 'broken';
   tried.length = 0;
+  visit.car = fault.id;
+  visit.picks = visit.stars = '';
   setLevel(0);
   view.setLook(index);   // each car has its own paint and sky
 }
@@ -169,6 +174,7 @@ function ask() {
     part = chosen;
     sound.play('pick');
     tried.push(part.id);
+    visit.picks = tried.join(',');
     log('change_made', tried.length);
     ui.choose(part.id);
     changeT = 0;
@@ -215,6 +221,7 @@ function finish() {
     if (best === null) {
       log('solved');
       solve = { stars: dayStars(tried.length), changes: tried.length, ticks: run.finishTick, streak: dayStreak() };
+      visit.stars = String(solve.stars);
     }
     solved.add(fault.id);
     runInfo.stars = solve.stars;
@@ -251,6 +258,7 @@ function openSession() {
     ...events.map(e => `${(e.t / 1000).toFixed(1).padStart(6)}  ${e.name}${e.detail === undefined ? '' : ' ' + e.detail}`),
     '',
     `fps ${stats.fps}${stats.capped ? ' capped at 30 (Low Power Mode?)' : ''} · lowest ${stats.minFps} · draw calls ${stats.drawCalls}`,
+    `visit ${visitId}`,
     `sound ${SOUND ? sound.status() : 'off in this build'}`,
     `fault ${fault.id} · tried ${tried.join(', ') || '-'}`,
     ...played.map((p, i) => `run ${i + 1}: ${p.fault} ${p.car} · ${p.time !== undefined ? p.time.toFixed(2) + ' s' : p.cutAt ? 'ended at ' + p.cutAt.toFixed(1) + ' s' : 'unfinished'} · put back ${p.resets}× · first steer ${p.steerAt === undefined ? 'none' : p.steerAt.toFixed(1) + ' s'}${p.time === undefined ? '' : ` · ${p.stars} stars · ${p.rival}`}`)
@@ -312,6 +320,7 @@ function frame(now) {
   if (span >= 1) {
     stats.fps = Math.round(frames / span);
     stats.minFps = stats.minFps ? Math.min(stats.minFps, stats.fps) : stats.fps;
+    if (stats.fps > 0 && stats.minFps > 0) visit.fps = `${stats.fps},${stats.minFps}`;
     // iOS Low Power Mode caps frames at 30, and fewer pixels would not raise that: leave the resolution alone.
     const atCap = stats.fps >= 28 && stats.fps <= 31;
     stats.capped = atCap && lastFps >= 28 && lastFps <= 31;

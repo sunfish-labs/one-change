@@ -1,6 +1,8 @@
 // Empty means that choice is not shown at all.
 // The site's "one-change" form: stores the address and which car, no IP or country.
 export const EMAIL_ENDPOINT = 'https://sunfish-labs.com/';
+// The site's "one-change-visit" form: one anonymous row per visit; empty turns it off.
+export const VISITS_ENDPOINT = '';   // off until the site accepts the form (its pull request 139): set to EMAIL_ENDPOINT then. Sent early, the counts would use up the email form's limit of 5 a minute.
 // Off until recorded sounds are in: the owner turned down the ones made in the browser (src/sound.js).
 export const SOUND = false;
 export const WORKBENCH_URL = 'https://sunfish-labs.com/contactpatch/workbench';

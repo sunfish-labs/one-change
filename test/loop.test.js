@@ -184,3 +184,27 @@ test('the copied result tells a friend what is wrong and where to try it, and ne
   }
   assert.equal(nextCarText(0, 0, 'purple'), 'Next: purple car in 24 h');
 });
+
+test('visit row: events in seconds, app and OS families, nothing empty, nothing that identifies', async () => {
+  const { visitFields, visit, id } = await import('../src/log.js');
+  assert.match(id, /^[a-z0-9]{8,16}$/);
+  const ev = (name, t, detail) => ({ name, t, detail });
+  const blank = { ...visit }, desktop = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15';
+  assert.deepEqual(visitFields([ev('first_frame', 400), ev('first_steer', 3200, '2.8 s after first frame'), ev('run_finished', 14500)], blank, 'abc123defg', desktop),
+    { 'form-name': 'one-change-visit', visit: 'abc123defg', app: 'other', os: 'other', events: 'first_frame:0.4,first_steer:3.2,run_finished:14.5' });
+  assert.equal(visitFields([ev('shared', 1000, 'copy'), ev('offer_clicked', 2000, 'email'), ev('offer_clicked', 3000, 'workbench'), ev('change_made', 4000, 1)], blank, id, '').events,
+    'shared_copy:1.0,offer_clicked_email:2.0,offer_clicked_workbench:3.0,change_made:4.0');
+  const filled = visitFields([], { ...blank, car: 'x', picks: 'a,b', fps: '60,41' }, id, '');
+  assert.deepEqual([filled.car, filled.picks, filled.fps, 'stars' in filled, 'events' in filled], ['x', 'a,b', '60,41', false, false]);
+  assert.match(visitFields([ev('shared', 1000, 'A b&c=d,e:f.9 \u00e9\u6f22'), ev('shared', 2000, '& &')], blank, id, '').events, /^shared_abcdef9:1\.0,shared:2\.0$/);
+
+  const many = Array.from({ length: 100 }, (_, i) => ev('played_again', i * 1000));
+  const cut = visitFields(many, blank, id, '').events, n = cut.split(',').length;
+  assert.equal(cut, many.slice(0, n).map((e, i) => `played_again:${i}.0`).join(','));
+  assert.ok(cut.length <= 600 && cut.length + `,played_again:${n}.0`.length > 600);
+
+  const family = ua => { const f = visitFields([], blank, id, ua); return [f.app, f.os]; };
+  assert.deepEqual(family('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Instagram 350.0'), ['instagram', 'ios']);
+  assert.deepEqual(family('Mozilla/5.0 (Linux; Android 14; wv) Chrome/120 musical_ly_2023 BytedanceWebview/d8a21c6'), ['tiktok', 'android']);
+  assert.deepEqual(family(desktop), ['other', 'other']);
+});
