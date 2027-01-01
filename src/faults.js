@@ -91,9 +91,11 @@ export const RIVAL_LEAD = 480;
 // A car that is not fixed does not need the whole lap: its drive ends once the fault has had its stretch of road
 // (shownBy) and the 8 s the clip shows from clipStart. A car that keeps leaving the road is not made to finish either.
 // A fixed car always runs to the flag: the stars and the rival time need the lap. s in metres, t in seconds.
-export function driveEnds(fault, fixed, s, t) {
+// clipEnd (m) is how far the first drive had got when the clip's 8 s were up: a wrong part that is slower than the
+// broken car drives on to there, or its half of the clip would stand still at the end.
+export function driveEnds(fault, fixed, s, t, clipEnd = 0) {
   const clip = fault.clipStart + 8.2;
-  return !fixed && ((s >= fault.shownBy && t >= clip) || t >= clip + 5);
+  return !fixed && ((s >= Math.max(fault.shownBy, clipEnd) && t >= clip) || t >= clip + 5);
 }
 
 export function setupFor(fault, partId) {

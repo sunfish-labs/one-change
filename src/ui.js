@@ -30,7 +30,7 @@ export function clear() {
   for (const id of ['q', 'tip', 'result']) $(id).hidden = true;
 }
 
-export function message(text) { $('q').textContent = text; $('q').hidden = false; }
+export function message(text, seen = false) { $('q').textContent = text; $('q').hidden = false; $('q').classList.toggle('seen', seen); }   // seen: the small line saying why the drive stopped
 
 // Two short lines over the road at the start of a drive. They fade on their own: nothing to tap, nothing to wait for.
 // `hold` keeps them up until tipGo(): the first drive's lines wait for the player's first steer.
@@ -45,7 +45,7 @@ export function tip(head, sub, hold = false) {
 
 export function showQuestion(fault, tried, onPick) {
   clear();
-  message(fault.question);
+  message(fault.question, true);
   labels = fault.parts.map(part => {
     const button = el('button', $('labels'), '', 'label');
     el('b', button, part.action);   // plain words lead; the part's name sits under them
@@ -59,7 +59,7 @@ export function showQuestion(fault, tried, onPick) {
 
 // Keyboard: 1, 2 or 3 on the question screen, Enter for the main button on the result screen.
 export function pressKey(n) {
-  const l = labels.find(l => l.button.dataset.key === String(n));
+  const l = labels.find(l => l.button.firstChild.dataset.key === String(n));
   if (l && !l.button.disabled) l.button.click();
 }
 export function pressMain() { const b = $('panel').querySelector('.big.main'); if (b) b.click(); }
@@ -79,7 +79,7 @@ export function placeLabels(point) {
   // Number keys pick a part. The numbers run down the screen, not in the order the parts are stored, which would give the answer away.
   const down = places.map((p, i) => i).sort((a, b) => places[a].top - places[b].top);
   labels.forEach((l, i) => {
-    l.button.dataset.key = down.indexOf(i) + 1;
+    l.button.firstChild.dataset.key = down.indexOf(i) + 1;   // on the big line, where the CSS draws it
     const { left, top, h } = places[i], to = items[i];
     l.button.style.transform = `translate(${left}px, ${top}px)`;
     const x = Math.max(left + 12, Math.min(left + to.w - 12, to.x)), y = to.y < top ? top : top + h;

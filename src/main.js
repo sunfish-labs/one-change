@@ -25,7 +25,7 @@ const newRecording = () => ({ steer: new Int8Array(MAX_TICKS), brake: new Uint8A
 // ---------- input ----------
 const pointers = new Set(), keys = new Set();
 let steerId = null, startX = 0, touchSteer = 0, keySteer = 0;
-let run, view, road, curves, fault, faultNo, carDay;
+let run, view, road, curves, fault, faultNo, carDay, clipEnd = 0;
 const params = new URLSearchParams(location.search);
 const auto = params.has('auto'), all = params.has('all');   // ?all: one link for every car
 let state = 'drive', recording, setup;
@@ -284,7 +284,8 @@ function frame(now) {
     runInfo.resets = run.resets;
     if (run.finished) { runInfo.time = run.finishTick / HZ; finish(); }
     // the first drive and a wrong part stop once the fault has shown (?fix= is a test lap and runs whole)
-    else if (!params.has('fix') && driveEnds(fault, !!(part && part.right), run.s, run.tick / HZ)) { runInfo.cutAt = run.tick / HZ; finish(); }
+    else if (!params.has('fix') && driveEnds(fault, !!(part && part.right), run.s, run.tick / HZ, first ? clipEnd : 0)) { runInfo.cutAt = run.tick / HZ; finish(); }
+    if (!first && run.tick === Math.round((fault.clipStart + 8) * HZ)) clipEnd = run.s;   // where the clip's road ends
   } else if (state === 'change') {
     changeT += dt;
     view.animatePart(part.mesh, part.anim, Math.min(1, changeT / 0.9));

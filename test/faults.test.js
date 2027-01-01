@@ -212,3 +212,23 @@ test('a drive that is ended early still shows its failure: same gate as the full
     }
   }
 });
+
+test('a wrong pick drives as far as the clip shows, so its half of the clip never stands still', async () => {
+  const { driveEnds } = await import('../src/faults.js');
+  const road = buildRoad();
+  const cut = (f, id, seed0, clipEnd) => {
+    const run = createRun(road, curves, setupFor(f, id));
+    let seed = seed0, wob = 0, at8 = 0;
+    while (!run.finished && !driveEnds(f, false, run.s, run.tick / HZ, clipEnd)) {
+      if (run.tick % 24 === 0) { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; wob = ((seed >>> 16) % 41) - 20; }
+      run.step(Math.max(-127, Math.min(127, driverSteer(road, run) + wob)), false);
+      if (run.tick === Math.round((f.clipStart + 8) * HZ)) at8 = run.s;
+    }
+    return { s: run.s, t: run.tick / HZ, at8 };
+  };
+  for (const f of FAULTS) for (const p of f.parts) if (!p.right) for (let i = 1; i <= 20; i++) {
+    const first = cut(f, null, i * 7919, 0), again = cut(f, p.id, i * 104729, first.at8);
+    assert.ok(again.s >= first.at8, `${f.id} ${p.id} drive ${i} stopped ${(first.at8 - again.s).toFixed(0)} m short`);
+    assert.ok(again.t < 20, `${f.id} ${p.id} drive ${i} ran ${again.t.toFixed(1)} s`);
+  }
+});
