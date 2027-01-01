@@ -760,8 +760,10 @@ export function createView(canvas, road, line) {
   const spark = Array.from({ length: SPARKS }, () => ({ age: 9, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, cx: 0, cz: 0 }));
   let nextPuff = 0, sincePuff = 0, nextSkid = 0, nextSpark = 0;
   const stopMem = { stops: 0, grind: 0 };
+  let scraping = false, shake = 0, shakeT = 0, baseFov = 62;
   function fly(run, dt) {
-    if (run && grinding(stopMem, run, dt)) for (let k = 0; k < 4; k++) {
+    scraping = !!run && grinding(stopMem, run, dt);
+    if (scraping) for (let k = 0; k < 4; k++) {
       const p = spark[nextSpark], f = -1.1 + Math.random() * 1.5, l = (Math.random() - 0.5) * 0.9, keep = 0.55 + Math.random() * 0.3, out = (Math.random() - 0.5) * 6;
       nextSpark = (nextSpark + 1) % SPARKS; p.age = 0; p.y = 0.06;
       p.x = run.X + f * run.hx - l * run.hy; p.z = -(run.Y + f * run.hy + l * run.hx);
@@ -785,6 +787,8 @@ export function createView(canvas, road, line) {
     sincePuff += dt;
     const anyOff = run && (run.off[0] || run.off[1] || run.off[2] || run.off[3]);
     const sliding = run && (slips(run) || (run.vx > 3 && anyOff));
+    // the picture shakes while the floor scrapes or a wheel is off the road, from the same two rules as the sparks and the dust
+    shake = Math.max(shake * Math.exp(-dt / 0.12), run && run.vx > 3 && (scraping || anyOff) ? 1 : 0);
     if (sliding && sincePuff > 0.03) {
       sincePuff = 0;
       for (const side of [-1, 1]) {
@@ -839,7 +843,7 @@ export function createView(canvas, road, line) {
       renderer.setPixelRatio(ratio);
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      camera.fov = h >= w ? 62 : 50;
+      camera.fov = baseFov = h >= w ? 62 : 50;
       camera.updateProjectionMatrix();
     }
     // The ghost starts exactly where the car does, so it fades in as the two come apart.
@@ -861,6 +865,8 @@ export function createView(canvas, road, line) {
       car.pulse(asking.picked ? 0 : still ? 0.4 : 0.5 - 0.5 * Math.cos(asking.time * 5));
       asking.t = Math.min(1, asking.t + dt / 0.6);
       const e = asking.t * asking.t * (3 - 2 * asking.t), to = questionPose(camera, asking.parked);
+      camera.fov = asking.t < 1 ? camera.fov + (baseFov - camera.fov) * (1 - Math.exp(-dt / 0.12)) : baseFov;   // back from the speed view
+      camera.updateProjectionMatrix();
       camera.position.lerpVectors(asking.from, to.pos, e);
       look.lerpVectors(asking.fromLook, to.look, e);
       camera.lookAt(look);
@@ -874,6 +880,14 @@ export function createView(canvas, road, line) {
       const fx = Math.cos(yaw), fz = -Math.sin(yaw), { x, z } = car.object.position;
       camera.position.set(x - 6.5 * fx, 3.0, z - 6.5 * fz);
       look.set(x + 9 * fx, 0, z + 9 * fz);
+      if (!still) {
+        // Speed you can see: the view widens as the car gets faster (20 m/s at the start, about 37 at the flag).
+        camera.fov += (baseFov + 8 * Math.max(0, Math.min(1, (run.vx - 18) / 20)) - camera.fov) * (1 - Math.exp(-dt / 0.4));
+        camera.updateProjectionMatrix();
+        shakeT += dt;
+        camera.position.y += 0.05 * shake * Math.sin(shakeT * 71);
+        look.y += 0.06 * shake * Math.sin(shakeT * 53 + 1);
+      }
       camera.lookAt(look);
     }
     sky.position.copy(camera.position);
