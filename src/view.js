@@ -283,8 +283,8 @@ export function createView(canvas, road) {
   const ghostCar = makeCar({ ghost: true });
   const rivalCar = makeRival();
   // Tyre smoke: puffs from the rear wheels whenever the car slides or leaves the road. One mesh for all of them.
-  const PUFFS = 36, puffs = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false }), PUFFS);
+  const PUFFS = 36, puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, depthWrite: false }), PUFFS);
   puffs.frustumCulled = false;
   const puff = Array.from({ length: PUFFS }, () => ({ age: 9, x: 0, z: 0 })), pm = new THREE.Matrix4();
   let nextPuff = 0, sincePuff = 0;
