@@ -42,6 +42,8 @@ function release(e) {
 function releaseAll() { pointers.clear(); keys.clear(); steerId = null; touchSteer = 0; keySteer = 0; }
 
 pad.addEventListener('pointerdown', e => {
+  // on the question screen a tap on a glowing part counts as a tap on its label
+  if (state === 'question') { ui.tapPart(view.partAt(e.clientX, e.clientY, fault.parts.filter(p => !tried.includes(p.id)).map(p => p.mesh))); return; }
   if (!run || run.finished) return;
   pad.setPointerCapture(e.pointerId);
   pointers.add(e.pointerId);
@@ -67,12 +69,14 @@ window.addEventListener('keyup', e => keys.delete(e.code));
 window.addEventListener('blur', releaseAll);
 
 // ---------- loop ----------
+let braking = false;   // for the rear light
 function tick() {
   const want = (held(LEFT) ? 127 : 0) - (held(RIGHT) ? 127 : 0), rate = 127 / (0.15 * HZ);
   keySteer += Math.max(-rate, Math.min(rate, want - keySteer));
   // ?auto lets the test driver steer, so the whole loop can be checked without a thumb
   const steer = auto ? driverSteer(road, run) : steerId !== null ? touchSteer : Math.round(keySteer) || 0;
   const brake = pointers.size > (steerId !== null ? 1 : 0) || held(BRAKE);
+  braking = brake;
   if (steer && !stats.firstSteerMs) {
     stats.firstSteerMs = Math.round(performance.now());
     log('first_steer', `${((stats.firstSteerMs - stats.firstFrameMs) / 1000).toFixed(1)} s after first frame`);
@@ -238,7 +242,7 @@ function frame(now) {
   }
   if (state === 'result') return;          // the panel covers the car; leave the time to the clip
 
-  view.render(run, dt, state === 'drive' ? ghost : null, state === 'drive' && !rival.finished ? rival : null);
+  view.render(run, dt, state === 'drive' ? ghost : null, state === 'drive' && !rival.finished ? rival : null, state === 'drive' && braking);
   if (state === 'question') ui.placeLabels(name => view.partPoint(name));
   if (!stats.firstFrameMs) { stats.firstFrameMs = Math.round(performance.now()); log('first_frame'); }
   if (state !== 'drive') return;

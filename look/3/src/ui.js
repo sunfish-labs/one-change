@@ -45,6 +45,12 @@ export function showQuestion(fault, tried, onPick) {
   });
 }
 
+// A tap on the part itself does what a tap on its label does.
+export function tapPart(mesh) {
+  const l = labels.find(l => l.part.mesh === mesh);
+  if (l && !l.button.disabled) l.button.click();
+}
+
 export function placeLabels(point) {
   const items = labels.map(l => ({ ...point(l.part.mesh), w: l.button.offsetWidth, h: l.button.offsetHeight }));
   const places = layoutLabels(items, window.innerWidth, $('q').getBoundingClientRect().bottom + 8, window.innerHeight - 16);

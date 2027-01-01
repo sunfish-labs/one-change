@@ -194,8 +194,9 @@ export function drawFrame(ctx, clip, f) {
     let onStop = 0;   // the 3D view's rule: more than a single landing
     for (let t = Math.max(0, half.ticks[f] - 48); t <= half.ticks[f]; t++) onStop += half.data[t * F + 15];
     drawRear(ctx, v, cx, onStop > 16, f);
+    ctx.fillStyle = 'rgba(16,24,36,0.78)'; ctx.fillRect(360 * side, 0, 360, 118);   // a band, so a kerb behind the word cannot hide it
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    ctx.font = 'bold 60px sans-serif'; ctx.fillText(side ? 'AFTER' : 'BEFORE', cx, 40);
+    ctx.font = 'bold 60px sans-serif'; ctx.fillText(side ? 'AFTER' : 'BEFORE', cx, 34);
     ctx.restore();
   });
   ctx.fillStyle = '#fff'; ctx.fillRect(357, 0, 6, 1150);

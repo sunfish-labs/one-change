@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { buildRoad, createRun, driverSteer, racingLine, PLANKS, RIPPLES } from '../src/sim.js';
+import { buildRoad, createRun, driverSteer, racingLine, CAR, PLANKS, RIPPLES } from '../src/sim.js';
 import { FAULTS, setupFor } from '../src/faults.js';
 import { buildWorld, makeCar, makeGhost, toWorld } from '../src/view.js';
 
@@ -67,24 +67,41 @@ test('the whole scene stays well inside the phone limit of 100 draw calls', () =
   finite(world);
   assert.ok(world.getObjectByName('rubber'), 'the racing line is drawn');
   assert.equal(count(ghost.object), 5, 'a ghost is a body and four wheels');
-  const total = count(world) + count(makeCar().object) + 2 * count(ghost.object) + 3;   // plus sky, smoke and skid marks
+  const total = count(world) + count(makeCar().object) + 2 * count(ghost.object) + 5;   // plus sky, smoke, skid marks, sparks and the car's number
   assert.ok(total <= 60, `${total} draw calls`);
 });
 
-test('from the first bend on, nothing solid stands where a lost car can slide (26 m off the edge)', () => {
-  const world = buildWorld(road, racingLine(road)), m = new THREE.Matrix4(), v = new THREE.Vector3(), solid = [];
-  for (const name of ['conifers', 'leafy', 'boards']) {
-    const o = world.getObjectByName(name);
-    for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); v.setFromMatrixPosition(m); if (name === 'boards' || v.y === 0) solid.push([v.x, v.z, name]); }
+test('from the first bend on, nothing that stands up is where a lost car can slide (26 m off the edge)', () => {
+  // Every object in the world is checked unless it is named here: the flat layers and the terrain.
+  const FLAT = ['ground', 'gravel', 'road', 'paint', 'rubber', 'planks', 'ripples', 'shade', 'hills'];
+  const world = buildWorld(road, racingLine(road)), m = new THREE.Matrix4(), v = new THREE.Vector3();
+  world.updateMatrixWorld(true);
+  let checked = 0;
+  for (const o of world.children) {
+    if (FLAT.includes(o.name)) continue;
+    assert.ok(o.name, 'every object in the world has a name');
+    const p = o.geometry.attributes.position, n = o.isInstancedMesh ? o.count : p.count;
+    for (let k = 0; k < n; k++) {
+      if (o.isInstancedMesh) { o.getMatrixAt(k, m); v.setFromMatrixPosition(m); } else v.fromBufferAttribute(p, k);
+      v.applyMatrix4(o.matrixWorld);
+      if (v.y > 3.5) continue;   // overhead: gantry beams, start lights, roofs, flags
+      let best = Infinity, at = 0;
+      for (let i = 0; i < road.n; i++) { const d = (road.X[i] - v.x) ** 2 + (-road.Y[i] - v.z) ** 2; if (d < best) { best = d; at = i; } }
+      const s = at * road.ds, off = Math.sqrt(best) - road.half;
+      // on the straights only gantry posts stand near the edge; nothing stands on the road itself
+      assert.ok(off >= (s > 175 && s < road.finish - 2 ? 26 : 0.4), `${o.name} at s ${Math.round(s)} is ${off.toFixed(1)} m off the edge`);
+      checked++;
+    }
   }
-  const wall = world.getObjectByName('barrier').geometry.attributes.position;
-  for (let i = 0; i < wall.count; i++) solid.push([wall.getX(i), wall.getZ(i), 'barrier']);
-  assert.ok(solid.length > 300);
-  for (const [x, z, name] of solid) {
-    let best = Infinity, at = 0;
-    for (let i = 0; i < road.n; i++) { const d = (road.X[i] - x) ** 2 + (-road.Y[i] - z) ** 2; if (d < best) { best = d; at = i; } }
-    const s = at * road.ds;
-    if (s > 175 && s < road.finish) assert.ok(Math.sqrt(best) >= road.half + 26, `${name} at s ${Math.round(s)} is ${Math.sqrt(best).toFixed(1)} m from the centre`);
-    else assert.ok(Math.sqrt(best) >= road.half + 6, `${name} at s ${Math.round(s)}`);
-  }
+  assert.ok(checked > 5000);
+});
+
+test('a tap on a part picks that part, and a tap on bare ground picks none', () => {
+  const car = makeCar(), down = (x, z) => new THREE.Raycaster(new THREE.Vector3(x, 5, z), new THREE.Vector3(0, -1, 0));
+  car.update({ X: 0, Y: 0, hx: 1, hy: 0, s: 0, z: 0, roll: 0, pitch: 0, c: [0, 0, 0, 0], angle: [0, 0, 0, 0] });
+  const front = ['rack', 'frontSprings', 'frontWheels'];
+  assert.equal(car.hit(down(CAR.a + 0.16, 0.3), front), 'rack');
+  assert.equal(car.hit(down(CAR.a, CAR.track / 2), front), 'frontWheels');
+  assert.equal(car.hit(down(5, 5), front), null);
+  assert.equal(car.hit(down(0.5, 0), ['springs', 'dampers']), null, 'the blue bodywork is not a part');
 });

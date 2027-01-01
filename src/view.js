@@ -67,6 +67,13 @@ function merged(parts) {
   return out;
 }
 const bx = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
+// Several merged geometries as one, each already moved to its place: one draw call for all of them.
+function join(geos) {
+  const out = new THREE.BufferGeometry();
+  for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2]])
+    out.setAttribute(name, new THREE.Float32BufferAttribute(geos.flatMap(g => Array.from(g.attributes[name].array)), size));
+  return out;
+}
 
 // A smooth closed body through cross-sections [x, half-width, bottom, top], front to back, centred on z0.
 function loft(sections, z0 = 0, n = 12) {
@@ -186,7 +193,8 @@ export function buildWorld(road, line) {
   const length = span(-40, end, 2), verge = [];
   for (const side of [-1, 1]) verge.push({ ss: length, ds: [side * (H + 0.35), side * (H + 5)], color: 0x6cba5a }, { ss: length, ds: [side * H, side * (H + 0.35)], color: 0xa4a9b0 });
   const gravel = bends.map(b => ({ ss: span(b.s0 - 5, b.s1 + 70, 3), ds: s => [b.side * (H + 0.35), b.side * (H + 0.35 + trapWidth(b, s))], color: 0xd8c79c }));
-  add('gravel', ribbons(road, [...verge, ...gravel], lit(), -5));
+  const grain = drawn(64, speckle('#ffffff', '#f4f4f4', '#d2d2d2', 700), true);   // 2 m a tile over the verge and the gravel
+  add('gravel', ribbons(road, [...verge, ...gravel], lit({ map: grain }), -5));
 
   const asphalt = drawn(128, speckle('#41464e', '#4a5059', '#393d44', 1500), true);
   add('road', ribbons(road, [{ ss: length, ds: [-H, H], color: asphalt ? 0xffffff : 0x41464e }], lit({ map: asphalt }), -4));
@@ -230,18 +238,29 @@ export function buildWorld(road, line) {
   add('ripples', ribbons(road, ripples, lit()));
 
   // ---- trackside ----
-  // A low red and white barrier behind each gravel trap.
-  const wallPos = [], wallCol = [];
+  // A low red and white barrier behind each gravel trap, and behind it a grass bank for the people watching.
+  const wallPos = [], wallCol = [], BANK = [2.6, 9, 3.2], watching = [];   // bank: starts this far behind the gravel, this deep, this high
+  const banked = (s, side) => bends.some(b => b.side === side && s > b.s0 + 14 && s < b.s1 + 51);
   for (const b of bends) {
     let last = null;
     for (const s of span(b.s0 + 20, b.s1 + 45, 2)) {   // only where the trap is at full width
-      const p = toWorld(road, s, b.side * (H + 1.1 + trapWidth(b, s)), 0);
+      const far = H + trapWidth(b, s), p = toWorld(road, s, b.side * (far + 1.1), 0);
+      const foot = toWorld(road, s, b.side * (far + BANK[0]), 0), top = toWorld(road, s, b.side * (far + BANK[0] + BANK[1]), BANK[2]);
       if (last) {
         tint.set(Math.floor(s / 4) % 2 ? 0xf2f2ee : 0xe2382f);
-        wallPos.push(last[0], 0, last[2], p[0], 0, p[2], last[0], 0.85, last[2], p[0], 0, p[2], p[0], 0.85, p[2], last[0], 0.85, last[2]);
+        wallPos.push(last.p[0], 0, last.p[2], p[0], 0, p[2], last.p[0], 0.85, last.p[2], p[0], 0, p[2], p[0], 0.85, p[2], last.p[0], 0.85, last.p[2]);
+        for (let i = 0; i < 6; i++) wallCol.push(tint.r, tint.g, tint.b);
+        tint.set(Math.floor(s / 4) % 2 ? 0x55a348 : 0x4d9a41);
+        wallPos.push(...last.foot, ...foot, ...last.top, ...foot, ...top, ...last.top);
         for (let i = 0; i < 6; i++) wallCol.push(tint.r, tint.g, tint.b);
       }
-      last = p;
+      last = { p, foot, top };
+    }
+    // people on the middle of the bank, in rows up the slope
+    const mid = (b.s0 + b.s1) / 2 + 30;
+    for (let s = mid - 34; s < mid + 34; s += 0.95) for (let row = 0; row < 5; row++) if (rnd() < 0.62) {
+      const t = 0.18 + row * 0.17, i = Math.min(road.n - 1, Math.floor(s / road.ds));
+      watching.push([toWorld(road, s + rnd() * 0.4, b.side * (H + trapWidth(b, s) + BANK[0] + BANK[1] * t), BANK[2] * t + 0.42), Math.atan2(road.TY[i], road.TX[i])]);
     }
   }
   const wallGeo = new THREE.BufferGeometry();
@@ -249,6 +268,13 @@ export function buildWorld(road, line) {
   wallGeo.setAttribute('color', new THREE.Float32BufferAttribute(wallCol, 3));
   wallGeo.computeVertexNormals();
   add('barrier', new THREE.Mesh(wallGeo, lit()));
+  const crowdColors = [0xe2382f, 0xf2f2ee, 0x2b62e3, 0xf2c12e, 0x3a3f47, 0x4fae5a];
+  const crowd = new THREE.InstancedMesh(new THREE.BoxGeometry(0.42, 0.84, 0.5), new THREE.MeshLambertMaterial(), watching.length);   // larger than life, to read from the road
+  watching.forEach(([p, turn], i) => {
+    crowd.setMatrixAt(i, m.makeRotationY(turn).setPosition(p[0], p[1], p[2]));
+    crowd.setColorAt(i, tint.set(crowdColors[Math.floor(rnd() * crowdColors.length)]));
+  });
+  add('crowd', crowd);
 
   // Arrow boards on the outside of each bend, facing the car as it arrives. A right-hand bend shows the
   // back of the same board, which mirrors the arrows.
@@ -273,7 +299,6 @@ export function buildWorld(road, line) {
   add('boards', boards);
 
   // Grandstands at the start and the finish, set well back. The crowd is part of the same mesh.
-  const crowdColors = [0xe2382f, 0xf2f2ee, 0x2b62e3, 0xf2c12e, 0x3a3f47, 0x4fae5a];
   const stand = (s, side, len) => {
     const parts = [];
     for (let k = 0; k < 5; k++) {
@@ -287,15 +312,18 @@ export function buildWorld(road, line) {
       parts.push([bx(0.07, 1.9, 0.07, x, 5.9, 4.6), 0x3a3f47], [bx(1.1, 0.6, 0.04, x + 0.58, 6.5, 4.6), crowdColors[k % 4]]);
     return beside(parts, s, side);
   };
-  // Stand a merged object beside the road: its x runs along the road and its z away from it, 10 m off the edge.
-  const beside = (parts, s, side) => {
-    const mesh = new THREE.Mesh(merged(parts), lit()), i = Math.min(road.n - 1, Math.floor(s / road.ds)), p = toWorld(road, s, side * (H + 10), 0);
-    mesh.position.set(p[0], 0, p[2]);
-    mesh.rotation.y = Math.atan2(road.TY[i], road.TX[i]) + (side > 0 ? Math.PI : 0);
-    return mesh;
+  // Put a merged shape at a place on the road: its x runs along the road and its z away from it, `off` metres from the centre.
+  // Everything built this way ends up in one mesh.
+  const trackside = [];
+  const placed = (parts, s, off, flip) => {
+    const i = Math.min(road.n - 1, Math.floor(s / road.ds)), p = toWorld(road, s, off, 0);
+    const geo = merged(parts).rotateY(Math.atan2(road.TY[i], road.TX[i]) + (flip ? Math.PI : 0)).translate(p[0], 0, p[2]);
+    trackside.push(geo);
+    return geo;
   };
+  const beside = (parts, s, side) => placed(parts, s, side * (H + 10), side > 0);
   const stands = [[92, -1, 36], [road.finish + 34, 1, 30]];   // far enough ahead to be in a phone's narrow view from the first frame
-  stands.forEach(([s, side, len], n) => add('stand' + n, stand(s, side, len)));
+  stands.forEach(([s, side, len]) => stand(s, side, len));
 
   // Pit lane along the start straight: a wall, a lane, and a row of garages with people on the roof.
   const PITS = [36, 1, 66], pitParts = [
@@ -305,7 +333,7 @@ export function buildWorld(road, line) {
   for (let x = -PITS[2] / 2 + 3.3; x < PITS[2] / 2; x += 6.6) pitParts.push([bx(4.8, 2.6, 0.1, x, 1.3, -0.04), 0x23272d]);   // garage doors
   for (let x = -PITS[2] / 2 + 0.5; x < PITS[2] / 2; x += 0.8) if (rnd() < 0.6)
     pitParts.push([bx(0.34, 0.56, 0.26, x, 4.04, -0.7 + rnd() * 0.5), crowdColors[Math.floor(rnd() * crowdColors.length)]]);
-  add('pits', beside(pitParts, PITS[0], PITS[1]));
+  beside(pitParts, PITS[0], PITS[1]);
 
   // Green lights over the grid: the car is already rolling.
   const lightParts = [[bx(0.35, 0.5, 2 * H + 1.8, 0, 5.3, 0), 0x16181c]];
@@ -314,18 +342,15 @@ export function buildWorld(road, line) {
     lightParts.push([bx(0.3, 1.0, 0.6, 0, 4.6, c * 1.25), 0x0e0f12]);
     for (const y of [4.38, 4.82]) lightParts.push([new THREE.SphereGeometry(0.17, 8, 6).translate(-0.12, y, c * 1.25), 0x4dff7c]);
   }
-  const lights = new THREE.Mesh(merged(lightParts), lit()), li = Math.floor(44 / road.ds), lp = toWorld(road, 44, 0, 0);
-  lights.position.set(lp[0], 0, lp[2]); lights.rotation.y = Math.atan2(road.TY[li], road.TX[li]);
-  add('lights', lights);
+  placed(lightParts, 44, 0);
 
   // A gantry over the finish line, with a chequered beam.
   const gantryParts = [[bx(0.45, 0.85, 2 * H + 1.8, 0, 5.0, 0), 0x16181c]];
   for (const side of [-1, 1]) gantryParts.push([bx(0.3, 5.4, 0.3, 0, 2.7, side * (H + 0.6)), 0xf2f2ee]);
   for (let r = 0; r < 2; r++) for (let c = 0; c < 21; c++) if ((r + c) % 2)
     gantryParts.push([bx(0.47, 0.42, 0.5, 0, 4.79 + r * 0.42, -H - 0.75 + c * 0.5 + 0.25), 0xf2f2ee]);
-  const gantry = new THREE.Mesh(merged(gantryParts), lit()), fi = Math.floor(road.finish / road.ds), f = toWorld(road, road.finish, 0, 0);
-  gantry.position.set(f[0], 0, f[2]); gantry.rotation.y = Math.atan2(road.TY[fi], road.TX[fi]);
-  add('gantry', gantry);
+  placed(gantryParts, road.finish, 0);
+  add('trackside', new THREE.Mesh(join(trackside), lit()));
 
   // ---- trees, hills, sky ----
   const conifer = merged([
@@ -340,7 +365,7 @@ export function buildWorld(road, line) {
   const spots = [[], []];   // [conifers, leafy]: [x, y, z, size]
   for (let s = -40; s <= end + 70; s += 6) for (const side of [-1, 1]) {
     const trap = trapAt(s + 3, side), inStand = [...stands, PITS].some(([at, sd, len]) => sd === side && Math.abs(s - at) < len / 2 + 6);
-    const d = side * (H + (inStand ? 24 : s > SAFE_UNTIL - 12 ? Math.max(CLEAR, trap + 3) : 7) + rnd() * rnd() * 48), p = toWorld(road, s + rnd() * 6, d, 0);
+    const d = side * (H + (inStand ? 24 : s > SAFE_UNTIL - 12 ? Math.max(CLEAR, trap + (banked(s + 3, side) ? 14 : 3)) : 7) + rnd() * rnd() * 48), p = toWorld(road, s + rnd() * 6, d, 0);
     spots[rnd() < 0.62 ? 0 : 1].push([p[0], 0, p[2], 0.75 + rnd() * 0.85]);
   }
   for (let i = 0; i < 520; i++) {   // forest on the hills
@@ -383,7 +408,11 @@ export function buildWorld(road, line) {
     const turn = rnd() * 6.3, far = 650 + rnd() * 750, cx = (x0 + x1) / 2 + Math.cos(turn) * far, cz = (z0 + z1) / 2 + Math.sin(turn) * far, cy = 210 + rnd() * 120;
     for (let k = 0; k < 4; k++) puffsOfCloud.push([cx + (k - 1.5) * 52 + rnd() * 16, cy + (k === 1 || k === 2 ? 12 : 0), cz + rnd() * 30, (k === 1 || k === 2 ? 52 : 34) + rnd() * 18]);
   }
-  const clouds = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), puffsOfCloud.length);
+  // white on top, a blue-grey shade underneath
+  const cloudGeo = new THREE.IcosahedronGeometry(1, 2), cp = cloudGeo.attributes.position, cloudCol = [], under = new THREE.Color(0xb4c6de), over = new THREE.Color(0xffffff);
+  for (let i = 0; i < cp.count; i++) { tint.lerpColors(under, over, ramp(cp.getY(i), -0.75, 0.35)); cloudCol.push(tint.r, tint.g, tint.b); }
+  cloudGeo.setAttribute('color', new THREE.Float32BufferAttribute(cloudCol, 3));
+  const clouds = new THREE.InstancedMesh(cloudGeo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), puffsOfCloud.length);
   puffsOfCloud.forEach(([x, y, z, size], i) => clouds.setMatrixAt(i, m.makeScale(size * 1.4, size * 0.5, size).setPosition(x, y, z)));
   add('clouds', clouds);
 
@@ -400,6 +429,28 @@ export function buildWorld(road, line) {
     balloons.setColorAt(i, tint.set(color));
   });
   add('balloons', balloons);
+
+  // Wind turbines on the hills, all facing the same wind, turning slowly.
+  const WIND = 0.6, HUB = 46, mills = [[40, 300], [310, 330], [430, -330], [610, -300], [760, 330]].map(([s, d], i) => {
+    const p = toWorld(road, s, d, 0);
+    return { x: p[0], y: hillAt(p[0], p[2]) - 1, z: p[2], turn: i * 0.7 };
+  });
+  const towers = new THREE.InstancedMesh(merged([
+    [new THREE.CylinderGeometry(0.8, 1.5, HUB, 8).translate(0, HUB / 2, 0), 0xe9edf0], [bx(2.2, 2.2, 5.2, 0, HUB, 0.6), 0xdfe4e8]]),
+    new THREE.MeshLambertMaterial({ vertexColors: true }), mills.length);
+  const blades = new THREE.InstancedMesh(merged([0, 1, 2].map(k => [bx(1.5, 21, 0.3, 0, 10.5, 0).rotateZ(k * 2 * Math.PI / 3), 0xf4f6f8])),
+    new THREE.MeshLambertMaterial({ vertexColors: true }), mills.length);
+  const face = new THREE.Matrix4().makeRotationY(WIND), roll = new THREE.Matrix4();
+  mills.forEach((t, i) => towers.setMatrixAt(i, m.copy(face).setPosition(t.x, t.y, t.z)));
+  add('towers', towers); add('blades', blades);
+  world.userData.tick = dt => {
+    mills.forEach((t, i) => {
+      t.turn += dt * 1.1;
+      blades.setMatrixAt(i, m.copy(face).multiply(roll.makeRotationZ(t.turn)).setPosition(t.x + Math.sin(WIND) * 3.4, t.y + HUB, t.z + Math.cos(WIND) * 3.4));
+    });
+    blades.instanceMatrix.needsUpdate = true;
+  };
+  world.userData.tick(0);
   return world;
 }
 
@@ -430,7 +481,9 @@ function bodyParts() {
     [bx(0.03, 0.1, 0.18, -0.475, 0.70, 0), DARK],                                                                   // airbox intake
     [bx(0.30, 0.028, 1.46, a + 0.78, 0.13, 0), BLUE], [bx(0.16, 0.022, 1.46, a + 0.64, 0.185, 0), WHITE],           // front wing and flap
     [bx(0.34, 0.03, 1.0, -b - 0.52, 0.84, 0), BLUE], [bx(0.14, 0.022, 1.0, -b - 0.69, 0.90, 0), WHITE],             // rear wing and flap
-    [bx(0.03, 0.07, 0.09, -1.63, 0.29, 0), 0xe2382f]                                                                // rear light
+    [bx(0.2, 0.02, 0.045, -0.13, 0.822, 0), 0xe2382f],                                                              // helmet stripe
+    [new THREE.CylinderGeometry(0.03, 0.03, 0.16, 8).rotateZ(Math.PI / 2).translate(-1.66, 0.25, 0.09), METAL],     // exhausts
+    [new THREE.CylinderGeometry(0.03, 0.03, 0.16, 8).rotateZ(Math.PI / 2).translate(-1.66, 0.25, -0.09), METAL]
   ];
   for (const side of [-1, 1]) {
     parts.push(
@@ -487,6 +540,9 @@ export function makeCar() {
   const { a, b } = CAR, ht = CAR.track / 2;
   mesh(body, bodyGeo(), painted, 0, 0, 0).userData.plain = true;   // "ride height" lights up the floor, not the whole car
   mesh(body, shape('floor', () => [[bx(2.5, 0.03, 1.04, 0.05, 0.105, 0), 0x16181c]]), solid, 0, 0, 0);
+  // The rear light brightens while the brake is held.
+  const brakeLight = mesh(body, new THREE.BoxGeometry(0.03, 0.08, 0.15), new THREE.MeshBasicMaterial({ color: 0x8c1a14 }), -1.635, 0.34, 0, 'brakeLight');
+  brakeLight.userData.plain = true;
   // The car's number: on top of the rear wing, where the chase camera reads it, and on both wing endplates.
   const digit = drawn(64, (ctx, n) => {
     ctx.fillStyle = '#f4f5f7'; ctx.beginPath(); ctx.arc(n / 2, n / 2, n / 2 - 2, 0, 7); ctx.fill();
@@ -534,8 +590,9 @@ export function makeCar() {
   });
 
   let toeIn = 0;            // demonstration only, on the parked car
-  function update(run) {
+  function update(run, braking) {
     place(object, attitude, run);
+    brakeLight.material.color.setHex(braking ? 0xff4a38 : 0x8c1a14);
     // the shadow falls away from the sun whichever way the car points
     const ox = -SUN[0] * 0.05, oz = -SUN[2] * 0.05, cos = Math.cos(object.rotation.y), sin = Math.sin(object.rotation.y);
     shadow.position.set((a - b) / 2 + 0.1 + ox * cos - oz * sin, 0.08, ox * sin + oz * cos);
@@ -591,7 +648,18 @@ export function makeCar() {
     object.updateMatrixWorld(true);
     return attitude.localToWorld(new THREE.Vector3(x, y, side * z));
   }
-  return { object, update, highlight, restore, animate, anchor };
+  // The parts that can be tapped glow and fade: k runs 0..1.
+  const GLOW = new THREE.Color(0x552d00), WARM = new THREE.Color(0xff8a00), HOT = new THREE.Color(0xffd7a0);
+  function pulse(k) { accent.emissive.copy(GLOW).multiplyScalar(1 + 2.5 * k); accent.color.copy(WARM).lerp(HOT, 0.45 * k); }
+  // Which of these named parts a ray hits first: only the pieces that are lit up count.
+  function hit(ray, names) {
+    let best = null, near = Infinity;
+    object.updateMatrixWorld(true);
+    for (const name of names) for (const h of ray.intersectObject(object.getObjectByName(name), true))
+      if (!h.object.userData.plain && h.distance < near) { near = h.distance; best = name; }
+    return best;
+  }
+  return { object, update, highlight, restore, animate, anchor, pulse, hit };
 }
 
 // A see-through car in one colour: the car you just drove, and the rival. Body and four wheels only,
@@ -657,13 +725,15 @@ export function createView(canvas, road, line) {
   const PUFFS = 64, puffs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({ map: softDot(), transparent: true, opacity: 0.5, depthWrite: false }), PUFFS);
   puffs.frustumCulled = false;
-  const puff = Array.from({ length: PUFFS }, () => ({ age: 9, x: 0, z: 0 })), pm = new THREE.Matrix4(), pv = new THREE.Vector3(), ps = new THREE.Vector3();
+  const puff = Array.from({ length: PUFFS }, () => ({ age: 9, x: 0, z: 0 })), pm = new THREE.Matrix4(), pv = new THREE.Vector3(), ps = new THREE.Vector3(), pw = new THREE.Vector3();
   const SMOKE = new THREE.Color(0xffffff), DUST = new THREE.Color(0xc9b386);
   for (let i = 0; i < PUFFS; i++) puffs.setColorAt(i, SMOKE);
-  // Black lines where a sliding tire has been.
-  const SKIDS = 700, skidPos = new Float32Array(SKIDS * 18), skidGeo = new THREE.BufferGeometry();
+  // Black lines where a sliding tire has been, and brown tracks where a wheel has run off the road.
+  const SKIDS = 900, skidPos = new Float32Array(SKIDS * 18), skidCol = new Float32Array(SKIDS * 18), skidGeo = new THREE.BufferGeometry();
   skidGeo.setAttribute('position', new THREE.BufferAttribute(skidPos, 3).setUsage(THREE.DynamicDrawUsage));
-  const skids = new THREE.Mesh(skidGeo, new THREE.MeshBasicMaterial({ color: 0x08090b, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }));
+  skidGeo.setAttribute('color', new THREE.BufferAttribute(skidCol, 3).setUsage(THREE.DynamicDrawUsage));
+  const skids = new THREE.Mesh(skidGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }));
+  const RUBBER = new THREE.Color(0x08090b), EARTH = new THREE.Color(0x4a3a20);
   skids.frustumCulled = false;
   const lastAt = [null, null, null, null];
   // Sparks from under the floor while the car rides its bump stops. run.stops is the sim's own count of ticks
@@ -673,7 +743,7 @@ export function createView(canvas, road, line) {
   const SPARKS = 72, GRIND = 16, sparks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({ color: 0xffb84a, map: softDot(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), SPARKS);
   sparks.frustumCulled = false;
-  const spark = Array.from({ length: SPARKS }, () => ({ age: 9, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
+  const spark = Array.from({ length: SPARKS }, () => ({ age: 9, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, cx: 0, cz: 0 }));
   let nextPuff = 0, sincePuff = 0, nextSkid = 0, nextSpark = 0, lastStops = 0, grind = 0;
   function fly(run, dt) {
     const hit = run ? Math.max(0, run.stops - lastStops) : 0;
@@ -683,14 +753,18 @@ export function createView(canvas, road, line) {
       const p = spark[nextSpark], f = -1.1 + Math.random() * 1.5, l = (Math.random() - 0.5) * 0.9, keep = 0.55 + Math.random() * 0.3, out = (Math.random() - 0.5) * 6;
       nextSpark = (nextSpark + 1) % SPARKS; p.age = 0; p.y = 0.06;
       p.x = run.X + f * run.hx - l * run.hy; p.z = -(run.Y + f * run.hy + l * run.hx);
+      p.cx = run.vx * run.hx; p.cz = -run.vx * run.hy;   // the car's own speed, to draw the streak as seen from the car
       p.vx = keep * run.vx * run.hx - out * run.hy; p.vz = -(keep * run.vx * run.hy + out * run.hx); p.vy = 1 + Math.random() * 2.6;
     }
     spark.forEach((p, i) => {
       p.age += dt;
-      const live = p.age < 0.45;
-      if (live) { p.vy -= 9.8 * dt; p.x += p.vx * dt; p.z += p.vz * dt; p.y = Math.max(0.04, p.y + p.vy * dt); }
-      const size = live ? 0.07 + 0.19 * (1 - p.age / 0.45) : 0;
-      sparks.setMatrixAt(i, pm.compose(pv.set(p.x, p.y, p.z), camera.quaternion, ps.set(size, size, 1)));
+      if (p.age >= 0.45) { sparks.setMatrixAt(i, pm.makeScale(0, 0, 0)); return; }
+      p.vy -= 9.8 * dt; p.x += p.vx * dt; p.z += p.vz * dt; p.y = Math.max(0.04, p.y + p.vy * dt);
+      // a thin streak along its flight, always 1/30 s long, so it looks the same at any frame rate
+      pv.set(p.vx - p.cx, p.vy, p.vz - p.cz);
+      const len = Math.min(0.6, Math.max(0.14, pv.length() / 30)), wide = 0.05 + 0.07 * (1 - p.age / 0.45);
+      pv.normalize(); ps.set(camera.position.x - p.x, camera.position.y - p.y, camera.position.z - p.z).cross(pv).normalize(); pw.crossVectors(pv, ps);
+      sparks.setMatrixAt(i, pm.makeBasis(pv.multiplyScalar(len), ps.multiplyScalar(wide), pw).setPosition(p.x, p.y, p.z));
     });
     sparks.instanceMatrix.needsUpdate = true;
   }
@@ -715,30 +789,37 @@ export function createView(canvas, road, line) {
       puffs.setMatrixAt(i, pm.compose(pv.set(p.x, 0.25 + 1.1 * p.age, p.z), camera.quaternion, ps.set(size, size, 1)));
     });
     puffs.instanceMatrix.needsUpdate = true;
+    const slipping = run && run.vx > 3 && Math.abs(run.vy) / Math.max(run.vx, 4) > 0.18;
     for (let i = 0; i < 4; i++) {
-      if (!sliding || run.off[i]) { lastAt[i] = null; continue; }
+      const off = run && run.off[i] ? 1 : 0;
+      if (!run || run.vx <= 3 || !(off || slipping)) { lastAt[i] = null; continue; }
       const f = i < 2 ? CAR.a : -CAR.b, l = (i % 2 ? -1 : 1) * CAR.track / 2;
       const x = run.X + f * run.hx - l * run.hy, z = -(run.Y + f * run.hy + l * run.hx), was = lastAt[i];
-      if (!was) { lastAt[i] = [x, z]; continue; }
+      if (!was || was[2] !== off) { lastAt[i] = [x, z, off]; continue; }   // a new line where the wheel leaves or rejoins the road
       const dx = x - was[0], dz = z - was[1], len = Math.hypot(dx, dz);
       if (len < 0.8) continue;
       if (len < 5) {   // longer than that is a put-back, not a slide
         const ox = -dz / len * 0.13, oz = dx / len * 0.13;
         skidPos.set([was[0] - ox, 0.012, was[1] - oz, was[0] + ox, 0.012, was[1] + oz, x - ox, 0.012, z - oz,
           was[0] + ox, 0.012, was[1] + oz, x + ox, 0.012, z + oz, x - ox, 0.012, z - oz], nextSkid * 18);
+        const c = off ? EARTH : RUBBER;
+        for (let k = 0; k < 6; k++) skidCol.set([c.r, c.g, c.b], nextSkid * 18 + k * 3);
         nextSkid = (nextSkid + 1) % SKIDS;
-        skidGeo.attributes.position.needsUpdate = true;
+        skidGeo.attributes.position.needsUpdate = skidGeo.attributes.color.needsUpdate = true;
       }
-      lastAt[i] = [x, z];
+      lastAt[i] = [x, z, off];
     }
   }
 
-  scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x6f8f5f, 1.55), sun, sky, buildWorld(road, line), car.object, ghostCar.object, rivalCar.object, skids, puffs, sparks);
+  const world = buildWorld(road, line), ray = new THREE.Raycaster();
+  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x6f8f5f, 1.55), sun, sky, world, car.object, ghostCar.object, rivalCar.object, skids, puffs, sparks);
   const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 2600);
   const look = new THREE.Vector3();
   let asking = null;          // the question view: { parked, from, fromLook, t }
 
-  function render(run, dt, ghost, rival) {
+  function render(run, dt, ghost, rival, braking) {
+    world.userData.tick(dt);
     // Checked every frame: in-app toolbars resize the page without a reliable event.
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (w && h && (w !== width || h !== height)) {
@@ -763,13 +844,16 @@ export function createView(canvas, road, line) {
     if (rival) rivalCar.update(rival);
     if (asking) {
       car.update(asking.parked);
+      // the parts that can be tapped glow and fade until one is picked
+      asking.time += dt;
+      car.pulse(asking.picked ? 0 : still ? 0.4 : 0.5 - 0.5 * Math.cos(asking.time * 5));
       asking.t = Math.min(1, asking.t + dt / 0.6);
       const e = asking.t * asking.t * (3 - 2 * asking.t), to = questionPose(camera, asking.parked);
       camera.position.lerpVectors(asking.from, to.pos, e);
       look.lerpVectors(asking.fromLook, to.look, e);
       camera.lookAt(look);
     } else {
-      car.update(run);
+      car.update(run, braking);
       // follow where the car is going, not where it points, so a dart or a spin shows as the car turning in the frame
       const wx = run.hx * run.vx - run.hy * run.vy, wy = run.hy * run.vx + run.hx * run.vy;
       const heading = wx * wx + wy * wy > 9 ? Math.atan2(wy, wx) : Math.atan2(run.hy, run.hx);
@@ -796,10 +880,19 @@ export function createView(canvas, road, line) {
     // Park the finished car flat with straight wheels, light up the candidate parts and move the camera round.
     ask(run, names) {
       const parked = { X: run.X, Y: run.Y, hx: run.hx, hy: run.hy, s: run.s, z: 0, roll: 0, pitch: 0, c: [0, 0, 0, 0], angle: [0, 0, 0, 0] };
-      asking = { parked, from: camera.position.clone(), fromLook: look.clone(), t: 0 };
+      asking = { parked, from: camera.position.clone(), fromLook: look.clone(), t: 0, time: 0, picked: false };
       car.highlight(names);
     },
-    animatePart(name, anim, k) { car.animate(name, anim, k); },
+    animatePart(name, anim, k) { if (asking) asking.picked = true; car.animate(name, anim, k); },
+    // Which of these parts is under a tap at (x, y) in CSS pixels, if any. A thin part is easy to miss, so
+    // a tap that hits nothing takes the nearest part within a thumb's width.
+    partAt(x, y, names) {
+      camera.updateMatrixWorld(true);
+      ray.setFromCamera(new THREE.Vector2(x / canvas.clientWidth * 2 - 1, 1 - y / canvas.clientHeight * 2), camera);
+      let best = car.hit(ray, names), reach = 44;
+      if (!best) for (const name of names) { const p = this.partPoint(name), r = Math.hypot(p.x - x, p.y - y); if (r < reach) { reach = r; best = name; } }
+      return best;
+    },
     // screen position of a part, in CSS pixels
     partPoint(name) {
       camera.updateMatrixWorld(true);
