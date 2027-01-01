@@ -63,6 +63,11 @@ pad.addEventListener('pointerdown', e => {
   if (steerId === null) { steerId = e.pointerId; startX = e.clientX; }
 });
 pad.addEventListener('pointermove', e => {
+  // A thumb that was already down when the drive began (the page was still loading, or a new drive started under
+  // it) steers from where it is now. Without this, "Drag to steer" did nothing until the thumb lifted.
+  if (steerId === null && !pointers.size && e.buttons && state === 'drive' && run && !run.finished) {
+    steerId = e.pointerId; startX = e.clientX; pointers.add(e.pointerId);
+  }
   if (e.pointerId !== steerId) return;
   const u = Math.max(-1, Math.min(1, (e.clientX - startX) / (0.22 * window.innerWidth)));
   touchSteer = Math.round(-u * 127) || 0;                  // drag left = positive = left
@@ -73,10 +78,14 @@ const inUi = e => !!(e.target.closest && e.target.closest('#ui'));
 for (const type of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu'])
   document.addEventListener(type, e => { if (type === 'gesturestart' || !inUi(e)) e.preventDefault(); }, { passive: false });
 
-const LEFT = ['ArrowLeft', 'KeyA'], RIGHT = ['ArrowRight', 'KeyD'], BRAKE = ['Space', 'ArrowDown'];
+const LEFT = ['ArrowLeft', 'KeyA'], RIGHT = ['ArrowRight', 'KeyD'], BRAKE = ['Space', 'ArrowDown', 'KeyS'];
 const held = codes => codes.some(c => keys.has(c));
 window.addEventListener('keydown', e => {
   if (!inUi(e) && [...LEFT, ...RIGHT, ...BRAKE].includes(e.code)) { keys.add(e.code); e.preventDefault(); }
+  // the rest of the game by keyboard: 1, 2 or 3 picks a part, Enter presses the main button
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (state === 'question' && /^(Digit|Numpad)[1-3]$/.test(e.code)) ui.pressKey(e.code.slice(-1));
+  if (state === 'result' && e.code === 'Enter' && !sessionOpen && !/^(INPUT|BUTTON|A)$/.test(e.target.tagName)) ui.pressMain();
 });
 window.addEventListener('keyup', e => keys.delete(e.code));
 window.addEventListener('blur', releaseAll);
@@ -143,7 +152,7 @@ function drive(runSetup) {
   played.push({ fault: fault.id, car: part ? part.id : carName, resets: 0 });
   ui.clear();
   // What this drive is for, said once over the road. The car is already rolling: there is no page to get past.
-  const steerHint = matchMedia('(pointer: coarse)').matches ? 'Drag to steer.' : 'Arrow keys steer.';
+  const steerHint = matchMedia('(pointer: coarse)').matches ? 'Drag to steer.' : 'Arrow keys steer, Space brakes.';
   if (!first) ui.tip('This car is broken.', `${steerHint} Then fix one part.`, true);
   else if (state === 'change') ui.tip(`${part.label}: changed.`, 'Beat your ghost and the yellow car.');
   else ui.tip(`Rival ${level + 1} of ${RIVALS.length}`, level ? 'A faster yellow car.' : 'The yellow car.');

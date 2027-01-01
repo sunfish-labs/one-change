@@ -37,6 +37,7 @@ body:not(.driving) #mute { display: none; }
 .label.nudge { animation: nudge .5s; }
 @keyframes nudge { 35% { background: #ff8a00; color: #111; } }
 .label span { font-weight: 400; font-size: 14px; }
+@media (hover: hover) and (pointer: fine) { .label b::before { content: attr(data-key); display: inline-block; min-width: 1.3em; margin-right: 8px; border: 1px solid #ff8a00; border-radius: 5px; text-align: center; font-size: 13px; } }   /* a keyboard is likely: show which key picks it */
 .label:disabled { opacity: .45; border-color: #666; box-shadow: 0 3px 0 #333; color: #aaa; }
 .label.chosen:disabled { opacity: 1; border-color: #ff8a00; box-shadow: 0 3px 0 #a85400; color: #fff; }
 .faded, .label.faded:disabled { opacity: 0; transition: opacity .25s; }

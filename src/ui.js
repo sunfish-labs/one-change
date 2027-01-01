@@ -56,6 +56,13 @@ export function showQuestion(fault, tried, onPick) {
   });
 }
 
+// Keyboard: 1, 2 or 3 on the question screen, Enter for the main button on the result screen.
+export function pressKey(n) {
+  const l = labels.find(l => l.button.dataset.key === String(n));
+  if (l && !l.button.disabled) l.button.click();
+}
+export function pressMain() { const b = $('panel').querySelector('.big.main'); if (b) b.click(); }
+
 // A tap on the car or the ground chooses nothing: flash the labels of the parts under the thumb (all of them if none), so the player taps a label.
 export function nudge(meshes) {
   for (const l of labels) if (!l.button.disabled && (!meshes.length || meshes.includes(l.part.mesh))) {
@@ -68,7 +75,10 @@ export function nudge(meshes) {
 export function placeLabels(point) {
   const items = labels.map(l => ({ ...point(l.part.mesh), w: l.button.offsetWidth, h: l.button.offsetHeight }));
   const places = layoutLabels(items, window.innerWidth, $('q').getBoundingClientRect().bottom + 8, window.innerHeight - 16);
+  // Number keys pick a part. The numbers run down the screen, not in the order the parts are stored, which would give the answer away.
+  const down = places.map((p, i) => i).sort((a, b) => places[a].top - places[b].top);
   labels.forEach((l, i) => {
+    l.button.dataset.key = down.indexOf(i) + 1;
     const { left, top, h } = places[i], to = items[i];
     l.button.style.transform = `translate(${left}px, ${top}px)`;
     const x = Math.max(left + 12, Math.min(left + to.w - 12, to.x)), y = to.y < top ? top : top + h;
