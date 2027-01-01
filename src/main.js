@@ -274,7 +274,7 @@ async function boot() {
   let index = faultIndex(Date.now(), params.get('d'));
   if (!FAULTS[index]) index = faultIndex(Date.now());
   if (all) index = Math.floor(Math.random() * FAULTS.length);
-  view = createView($('view'), road);
+  view = createView($('view'), road, line);
   for (level = 0; level < RIVALS.length; level++) {
     const pace = newRival();
     while (!pace.finished) stepRival(pace);

@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ONE CHANGE self-test</title>
+<body style="font: 20px system-ui; padding: 24px; background: #111; color: #fff">
+<p>Same inputs, same run, on every device.</p>
+<p id="out">Running 12 recorded drives…</p>
+<script type="module">
+import { selfTest, EXPECTED } from './src/selftest.js';
+const curves = await (await fetch('data/curves.json')).json();
+const t = performance.now(), got = selfTest(curves);
+document.getElementById('out').innerHTML = `Code: <b style="font-size:40px">${got}</b><br>Expected: ${EXPECTED}<br><b style="color:${got === EXPECTED ? '#6f6' : '#f66'}">${got === EXPECTED ? 'MATCH' : 'DIFFERENT'}</b><br><small>${Math.round(performance.now() - t)} ms</small>`;
+</script>

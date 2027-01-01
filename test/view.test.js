@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { buildRoad, createRun, driverSteer, PLANKS, RIPPLES } from '../src/sim.js';
+import { buildRoad, createRun, driverSteer, racingLine, PLANKS, RIPPLES } from '../src/sim.js';
 import { FAULTS, setupFor } from '../src/faults.js';
-import { buildWorld, makeCar, toWorld } from '../src/view.js';
+import { buildWorld, makeCar, makeGhost, toWorld } from '../src/view.js';
 
 const road = buildRoad();
 const curves = JSON.parse(readFileSync(new URL('../data/curves.json', import.meta.url)));
@@ -59,4 +59,14 @@ test('every part animation used by a fault moves its mesh and restores it', () =
     car.restore();
     if (anim !== 'toeIn') assert.deepStrictEqual(state(), before, `${mesh} restored`);
   }
+});
+
+test('the whole scene stays well inside the phone limit of 100 draw calls', () => {
+  const count = root => { let n = 0; root.traverse(o => o.isMesh && n++); return n; };
+  const world = buildWorld(road, racingLine(road)), ghost = makeGhost(0xffffff, 0.5);
+  finite(world);
+  assert.ok(world.getObjectByName('rubber'), 'the racing line is drawn');
+  assert.equal(count(ghost.object), 5, 'a ghost is a body and four wheels');
+  const total = count(world) + count(makeCar().object) + 2 * count(ghost.object) + 3;   // plus sky, smoke and skid marks
+  assert.ok(total <= 60, `${total} draw calls`);
 });

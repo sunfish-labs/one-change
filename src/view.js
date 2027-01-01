@@ -1,10 +1,13 @@
 // Everything three.js. Reads sim state, never writes it.
 // Mapping: three x = sim X, three y = up, three z = -sim Y (so the car's left is -z).
+// Every shape and texture is made here at load: nothing is downloaded, and the car is an original design.
 import * as THREE from '../vendor/three.module.min.js';
 import { CAR, PLANKS, RIPPLES } from './sim.js';
 
 const R = 0.30;                 // wheel radius, m
 const ARM = 0.57;               // suspension arm length, tub to wheel, m
+const HAZE = 0xd3eafb, ZENITH = 0x3f8fe0;   // sky at the horizon and overhead; the fog is the horizon colour
+const SUN = [-4, 10, 6];
 
 // Road coordinates (s along, d left of centre, h up) to world. Extrapolates past both ends.
 export function toWorld(road, s, d, h) {
@@ -13,13 +16,91 @@ export function toWorld(road, s, d, h) {
   return [road.X[i] + tx * t - ty * d, h, -(road.Y[i] + ty * t + tx * d)];
 }
 
+// ---------- building blocks ----------
+// A texture drawn at load. Node (the tests) has no canvas, so there it is null and materials go plain.
+function drawn(size, draw, repeat) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+let soft, slab;   // a white dot fading to clear: smoke, dust and tree shadows. And a feathered slab: the car's shadow.
+const softSlab = () => slab || (slab = drawn(64, (ctx, n) => {
+  ctx.shadowColor = '#fff'; ctx.shadowBlur = 9; ctx.fillStyle = '#fff';
+  ctx.fillRect(14, 16, n - 28, n - 32);
+}));
+const softDot = () => soft || (soft = drawn(64, (ctx, n) => {
+  const g = ctx.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,0.75)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, n, n);
+}));
+// Speckle in two tones over a base colour.
+const speckle = (base, light, dark, dots) => (ctx, n) => {
+  let seed = 11; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  ctx.fillStyle = base; ctx.fillRect(0, 0, n, n);
+  for (let i = 0; i < dots; i++) { ctx.fillStyle = rnd() < 0.5 ? light : dark; ctx.fillRect(rnd() * n, rnd() * n, 1 + rnd() * 2, 1 + rnd() * 2); }
+};
+
+// One geometry from many, each painted one colour, so a whole object is one draw call.
+function merged(parts) {
+  const pos = [], nor = [], col = [], uv = [], c = new THREE.Color();
+  for (const [geo, color] of parts) {
+    const g = geo.index ? geo.toNonIndexed() : geo, n = g.attributes.position.count, u = g.attributes.uv;
+    c.set(color);
+    for (let i = 0; i < n * 3; i++) { pos.push(g.attributes.position.array[i]); nor.push(g.attributes.normal.array[i]); }
+    for (let i = 0; i < n; i++) { col.push(c.r, c.g, c.b); uv.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0); }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return out;
+}
+const bx = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
+
+// A smooth closed body through cross-sections [x, half-width, bottom, top], front to back, centred on z0.
+function loft(sections, z0 = 0, n = 12) {
+  const pos = [], idx = [], m = sections.length;
+  for (const [x, hw, y0, y1] of sections) for (let k = 0; k < n; k++) {
+    const t = (k + 0.5) / n * 2 * Math.PI, cz = Math.cos(t), sy = Math.sin(t);   // squarer than an ellipse
+    pos.push(x, (y0 + y1) / 2 + (y1 - y0) / 2 * Math.sign(sy) * Math.abs(sy) ** 0.6, z0 + hw * Math.sign(cz) * Math.abs(cz) ** 0.6);
+  }
+  for (let i = 0; i < m - 1; i++) for (let k = 0; k < n; k++) {
+    const a = i * n + k, b = i * n + (k + 1) % n;
+    idx.push(a, b, a + n, b, b + n, a + n);
+  }
+  for (const [i, front] of [[0, true], [m - 1, false]]) {
+    const c = pos.length / 3, [x, , y0, y1] = sections[i];
+    pos.push(x, (y0 + y1) / 2, z0);
+    for (let k = 0; k < n; k++) { const a = i * n + k, b = i * n + (k + 1) % n; idx.push(c, front ? b : a, front ? a : b); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 // ---------- world ----------
-// One mesh from any number of grids in road coordinates: every s in `ss` crossed with every d in `ds`.
-function ribbons(road, grids, color, order) {
-  const pos = [], idx = [];
-  for (const { ss, ds, h } of grids) {
-    const base = pos.length / 3, w = ds.length;
-    for (const s of ss) for (const d of ds) pos.push(...toWorld(road, s, d, h(s, d)));
+// One mesh from any number of grids in road coordinates: every s in `ss` crossed with every d in `ds`
+// (`ds` may be a function of s). Each grid has its own colour. Flat layers are painted in `order`
+// without depth writes, so they cannot z-fight.
+function ribbons(road, grids, material, order) {
+  const pos = [], col = [], uv = [], idx = [], c = new THREE.Color();
+  for (const { ss, ds, h, color = 0xffffff } of grids) {
+    const base = pos.length / 3;
+    let w = 0;
+    c.set(color);
+    for (const s of ss) {
+      const row = typeof ds === 'function' ? ds(s) : ds;
+      w = row.length;
+      for (const d of row) { pos.push(...toWorld(road, s, d, h ? h(s, d) : 0)); col.push(c.r, c.g, c.b); uv.push(d / 2, s / 2); }
+    }
     for (let i = 0; i < ss.length - 1; i++) for (let j = 0; j < w - 1; j++) {
       const a = base + i * w + j;
       idx.push(a, a + 1, a + w, a + 1, a + w + 1, a + w);
@@ -27,52 +108,99 @@ function ribbons(road, grids, color, order) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
-  const m = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
-  const mesh = new THREE.Mesh(g, m);
-  // Flat layers are painted in order without depth writes, so they cannot z-fight.
-  if (order !== undefined) { m.depthWrite = false; mesh.renderOrder = order; }
+  const mesh = new THREE.Mesh(g, material);
+  if (order !== undefined) { material.depthWrite = false; mesh.renderOrder = order; }
   return mesh;
 }
+const lit = (more = {}) => new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, ...more });
 
 function span(a, b, step) {
   const n = Math.max(1, Math.ceil((b - a) / step));
   return Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n);
 }
 
-export function buildWorld(road) {
-  const world = new THREE.Group();
-  const add = (name, mesh) => { mesh.name = name; world.add(mesh); };
-  const flat = () => 0, end = road.finish + 70, H = road.half;
-
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000),
-    new THREE.MeshLambertMaterial({ color: 0x58a84a, depthWrite: false }));   // grass
-  ground.rotation.x = -Math.PI / 2;
-  ground.renderOrder = -4;
-  add('ground', ground);
-
-  const length = span(-20, end, 2);
-  add('road', ribbons(road, [{ ss: length, ds: [-H, H], h: flat }], 0x3f444c, -3));
-
-  const lines = [H - 0.15, -H + 0.15].map(d => ({ ss: length, ds: [d - 0.07, d + 0.07], h: flat }));
-  for (let s = -18; s < end - 3; s += 9) lines.push({ ss: span(s, s + 3, 1), ds: [-0.06, 0.06], h: flat });
-  add('lines', ribbons(road, lines, 0xeeeeee, -2));
-  add('finish', ribbons(road, [{ ss: [road.finish, road.finish + 1], ds: [-H, H], h: flat }], 0xffffff, -1));
-  const checks = [];   // black squares over the white line: a chequered finish
-  for (let r = 0; r < 2; r++) for (let c = 0; c < 18; c++) if ((r + c) % 2)
-    checks.push({ ss: [road.finish + r * 0.5, road.finish + r * 0.5 + 0.5], ds: [-H + c * 0.5, -H + c * 0.5 + 0.5], h: flat });
-  add('checks', ribbons(road, checks, 0x111111, -1));
-
-  // Red and white kerbs along both edges of every bend. Paint only: the model has no kerb to hit.
-  const kerbs = [[], []], k = H - 0.95;
+// Where the road bends: [{ s0, s1, side }], side being the outside of the bend as a sign of d.
+function bendsOf(road, end) {
+  const out = [];
+  let cur = null;
   for (let s = 0; s < end; s += 2) {
     const i = Math.min(road.n - 9, Math.floor(s / road.ds));
-    const bend = Math.abs(road.TX[i] * road.TY[i + 8] - road.TY[i] * road.TX[i + 8]) > 1e-3;
-    if (bend) for (const side of [-1, 1]) kerbs[(s / 2) % 2].push({ ss: [s, s + 2], ds: [side * k, side * (H - 0.3)], h: flat });
+    const cross = road.TX[i] * road.TY[i + 8] - road.TY[i] * road.TX[i + 8];
+    const side = Math.abs(cross) > 1e-3 ? -Math.sign(cross) : 0;
+    if (cur && side === cur.side) cur.s1 = s + 2;
+    else { cur = side ? { s0: s, s1: s + 2, side } : null; if (cur) out.push(cur); }
   }
-  add('kerbRed', ribbons(road, kerbs[0], 0xe2382f, -2));
-  add('kerbWhite', ribbons(road, kerbs[1], 0xf6f6f6, -2));
+  return out;
+}
+
+export function buildWorld(road, line) {
+  const world = new THREE.Group();
+  const add = (name, mesh) => { mesh.name = name; world.add(mesh); return mesh; };
+  const end = road.finish + 70, H = road.half, m = new THREE.Matrix4(), tint = new THREE.Color(), v3 = new THREE.Vector3();
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const bends = bendsOf(road, end);
+  // Gravel on the outside of each bend, widest through the middle. Paint only: the model treats all off-road alike.
+  const trapWidth = (bend, s) => { const t = Math.max(0, Math.min(1, Math.min(s - bend.s0 + 5, bend.s1 + 35 - s) / 25)); return 13 * t * t * (3 - 2 * t); };
+  const trapAt = (s, side) => { let w = 0; for (const b of bends) if (b.side === side) w = Math.max(w, trapWidth(b, s)); return w; };
+
+  // how far a point is from the road, for hills and forest
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  const samples = [];
+  for (let i = 0; i < road.n; i += 40) {
+    samples.push([road.X[i], -road.Y[i]]);
+    x0 = Math.min(x0, road.X[i]); x1 = Math.max(x1, road.X[i]); z0 = Math.min(z0, -road.Y[i]); z1 = Math.max(z1, -road.Y[i]);
+  }
+  const fromRoad = (x, z) => { let best = Infinity; for (const [px, pz] of samples) best = Math.min(best, (x - px) ** 2 + (z - pz) ** 2); return Math.sqrt(best); };
+  const ramp = (v, a, b) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const hillAt = (x, z) => {
+    const d = fromRoad(x, z);
+    return ramp(d, 110, 330) * (17 + 9 * Math.sin(x * 0.011 + 1.3) * Math.cos(z * 0.013) + 6 * Math.sin(x * 0.031 + z * 0.027)) + ramp(d, 420, 760) * (55 + 30 * Math.sin(x * 0.006) * Math.sin(z * 0.007 + 2));
+  };
+
+  // ---- flat layers, painted bottom to top ----
+  const grass = drawn(64, (ctx, n) => {
+    speckle('#58a84a', '#63b254', '#4f9c42', 260)(ctx, n);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(0, 0, n / 2, n);   // mown stripes
+  }, true);
+  if (grass) grass.repeat.set(600, 600);   // 8 m a tile: 4 m mown stripes
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(4800, 4800),
+    new THREE.MeshLambertMaterial({ color: grass ? 0xffffff : 0x58a84a, map: grass, depthWrite: false }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+  ground.renderOrder = -6;
+  add('ground', ground);
+
+  const gravel = bends.map(b => ({ ss: span(b.s0 - 5, b.s1 + 35, 3), ds: s => [b.side * (H + 0.35), b.side * (H + 0.35 + trapWidth(b, s))], color: 0xd8c79c }));
+  add('gravel', ribbons(road, gravel, lit(), -5));
+
+  const length = span(-40, end, 2);
+  const asphalt = drawn(128, speckle('#41464e', '#4a5059', '#393d44', 1500), true);
+  add('road', ribbons(road, [{ ss: length, ds: [-H, H], color: asphalt ? 0xffffff : 0x41464e }], lit({ map: asphalt }), -4));
+
+  const paint = [], WHITE = 0xf2f2ee, RED = 0xe2382f;
+  for (const d of [H - 0.15, -H + 0.15]) paint.push({ ss: length, ds: [d - 0.07, d + 0.07], color: WHITE });
+  for (let s = -36; s < end - 3; s += 9) paint.push({ ss: span(s, s + 3, 1), ds: [-0.06, 0.06], color: WHITE });
+  for (let n = 0; n < 6; n++) {   // grid slots on the start straight
+    const s = 6 + n * 8, d = n % 2 ? -1.9 : 1.9;
+    paint.push({ ss: [s, s + 0.18], ds: [d - 1.1, d + 1.1], color: WHITE });
+    for (const e of [-1.1, 1.02]) paint.push({ ss: [s - 1.6, s], ds: [d + e, d + e + 0.08], color: WHITE });
+  }
+  // Red and white kerbs along both edges of every bend. Paint only: the model has no kerb to hit.
+  for (const b of bends) for (let s = b.s0; s < b.s1; s += 2) for (const side of [-1, 1])
+    paint.push({ ss: [s, s + 2], ds: [side * (H - 0.95), side * (H - 0.3)], color: (s / 2) % 2 ? WHITE : RED });
+  paint.push({ ss: [road.finish, road.finish + 1], ds: [-H, H], color: WHITE });
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 18; c++) if ((r + c) % 2)   // black squares over the white line
+    paint.push({ ss: [road.finish + r * 0.5, road.finish + r * 0.5 + 0.5], ds: [-H + c * 0.5, -H + c * 0.5 + 0.5], color: 0x111111 });
+  add('paint', ribbons(road, paint, lit(), -3));
+
+  // Rubber laid down on the racing line: darker where the rival drives.
+  // Two widths laid over each other, so it is darkest in the middle.
+  if (line) add('rubber', ribbons(road, [1.3, 0.65].map(half => ({ ss: span(0, road.finish, 3), ds: s => { const c = line.d[Math.min(road.n - 1, Math.round(s / road.ds))]; return [c - half, c + half]; } })),
+    new THREE.MeshBasicMaterial({ color: 0x08090b, transparent: true, opacity: 0.1 }), -2));
 
   // Planks and ripples take their shape from the sim's own height function.
   const onRoad = (s, d) => road.height(s, d) + 0.004;
@@ -80,101 +208,273 @@ export function buildWorld(road) {
   PLANKS.rows.forEach((s0, n) => {
     for (let col = Math.floor(-H / w); col * w < H; col++) {
       if ((col + n) % 2 !== 0) continue;
-      planks.push({ ss: span(s0, s0 + PLANKS.len, 0.5), ds: [0, 0.075, 0.15, 0.5, 0.85, 0.925, 1].map(f => (col + f) * w), h: onRoad });
+      planks.push({ ss: span(s0, s0 + PLANKS.len, 0.5), ds: [0, 0.075, 0.15, 0.5, 0.85, 0.925, 1].map(f => (col + f) * w), h: onRoad, color: (col + n) % 4 ? 0xe2c48a : 0xd6b577 });
     }
   });
-  add('planks', ribbons(road, planks, 0xe2c48a));   // timber
+  add('planks', ribbons(road, planks, lit()));   // timber
 
   const ripples = [];
   for (let s = RIPPLES.s0 + RIPPLES.wave / 2; s < RIPPLES.s1; s += RIPPLES.wave)
-    ripples.push({ ss: span(s - 0.6, s + 0.6, 0.3), ds: [-H, H], h: s2 => road.height(s2, 0) + 0.004 });
-  add('ripples', ribbons(road, ripples, 0xaeb4bc));
+    for (const [from, to, color] of [[-0.6, -0.3, 0x7d838b], [-0.3, 0.3, 0xc4c8cd], [0.3, 0.6, 0x7d838b]])   // a pale crest between darker slopes, so it reads as raised
+      ripples.push({ ss: span(s + from, s + to, 0.15), ds: [-H, H], h: s2 => road.height(s2, 0) + 0.004, color });
+  add('ripples', ribbons(road, ripples, lit()));
 
-  const at = [];
-  for (let s = 0; s <= end; s += 20) at.push(toWorld(road, s, H + 0.6, 0.4), toWorld(road, s, -H - 0.6, 0.4));
-  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.15, 0.8, 0.15),
-    new THREE.MeshLambertMaterial({ color: 0xd8d8d8 }), at.length);
-  const m = new THREE.Matrix4();
-  at.forEach((p, i) => posts.setMatrixAt(i, m.makeTranslation(p[0], p[1], p[2])));
-  add('posts', posts);
+  // ---- trackside ----
+  // A low red and white barrier behind each gravel trap.
+  const wallPos = [], wallCol = [];
+  for (const b of bends) {
+    let last = null;
+    for (const s of span(b.s0 + 12, b.s1 + 18, 2)) {
+      const p = toWorld(road, s, b.side * (H + 1.1 + trapWidth(b, s)), 0);
+      if (last) {
+        tint.set(Math.floor(s / 4) % 2 ? 0xf2f2ee : 0xe2382f);
+        wallPos.push(last[0], 0, last[2], p[0], 0, p[2], last[0], 0.85, last[2], p[0], 0, p[2], p[0], 0.85, p[2], last[0], 0.85, last[2]);
+        for (let i = 0; i < 6; i++) wallCol.push(tint.r, tint.g, tint.b);
+      }
+      last = p;
+    }
+  }
+  const wallGeo = new THREE.BufferGeometry();
+  wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wallPos, 3));
+  wallGeo.setAttribute('color', new THREE.Float32BufferAttribute(wallCol, 3));
+  wallGeo.computeVertexNormals();
+  add('barrier', new THREE.Mesh(wallGeo, lit()));
 
-  // Trees on both sides, so speed and bends read against something. Two meshes, however many trees.
-  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-  const spots = [];
-  for (let s = -10; s <= end + 40; s += 11) for (const side of [-1, 1]) spots.push([toWorld(road, s + rnd() * 8, side * (H + 6 + rnd() * 26), 0), 0.7 + rnd() * 0.8]);
-  const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(1.7, 4.6, 6).translate(0, 3.5, 0), new THREE.MeshLambertMaterial({ color: 0x2f7f3c }), spots.length);
-  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.3, 1.4, 5).translate(0, 0.7, 0), new THREE.MeshLambertMaterial({ color: 0x6d4c30 }), spots.length);
-  spots.forEach(([p, size], i) => { m.makeScale(size, size, size).setPosition(p[0], 0, p[2]); crowns.setMatrixAt(i, m); trunks.setMatrixAt(i, m); });
-  add('crowns', crowns); add('trunks', trunks);
+  // Arrow boards on the outside of each bend, facing the car as it arrives. A right-hand bend shows the
+  // back of the same board, which mirrors the arrows.
+  const arrows = drawn(128, (ctx, n) => {
+    ctx.fillStyle = '#f4f4f0'; ctx.fillRect(0, 0, n, n);
+    ctx.fillStyle = '#e2382f';
+    for (let i = 0; i < 3; i++) {
+      const x = n * (0.08 + i * 0.31);
+      ctx.beginPath();
+      ctx.moveTo(x + n * 0.2, n * 0.1); ctx.lineTo(x + n * 0.1, n * 0.1); ctx.lineTo(x, n * 0.5); ctx.lineTo(x + n * 0.1, n * 0.9);
+      ctx.lineTo(x + n * 0.2, n * 0.9); ctx.lineTo(x + n * 0.1, n * 0.5); ctx.closePath(); ctx.fill();
+    }
+  });
+  const boardAt = [];
+  for (const b of bends) if (b.s1 - b.s0 > 60) for (const s of [b.s0 + 28, b.s0 + 46, b.s0 + 64]) {
+    const i = Math.min(road.n - 1, Math.floor((b.s0 + 8) / road.ds));
+    boardAt.push([toWorld(road, s, b.side * (H + 2.4 + trapWidth(b, s)), 1.45), Math.atan2(-road.TX[i], road.TY[i]) + (b.side > 0 ? Math.PI : 0)]);
+  }
+  const boards = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.4, 1.15),
+    new THREE.MeshBasicMaterial({ color: arrows ? 0xffffff : 0xe2382f, map: arrows, side: THREE.DoubleSide }), boardAt.length);
+  boardAt.forEach(([p, turn], i) => boards.setMatrixAt(i, m.makeRotationY(turn).setPosition(p[0], p[1], p[2])));
+  add('boards', boards);
 
-  // A gantry over the finish line.
-  const gantry = new THREE.Group(), fi = Math.floor(road.finish / road.ds), f = toWorld(road, road.finish, 0, 0);
+  // Grandstands at the start and the finish, set well back. The crowd is part of the same mesh.
+  const crowdColors = [0xe2382f, 0xf2f2ee, 0x2b62e3, 0xf2c12e, 0x3a3f47, 0x4fae5a];
+  const stand = (s, side, len) => {
+    const parts = [];
+    for (let k = 0; k < 5; k++) {
+      parts.push([bx(len, 0.5 * (k + 1), 1.0, 0, 0.25 * (k + 1), k), 0xb9bec6]);
+      for (let x = -len / 2 + 0.4; x < len / 2 - 0.2; x += 0.62) if (rnd() < 0.8)
+        parts.push([bx(0.34, 0.5, 0.26, x, 0.5 * (k + 1) + 0.25, k + 0.1), crowdColors[Math.floor(rnd() * crowdColors.length)]]);
+    }
+    parts.push([bx(len, 3.4, 0.15, 0, 1.7, 4.6), 0x8b919b], [bx(len + 1, 0.14, 6.4, 0, 4.9, 1.9), 0xd8362f]);
+    for (const x of [-len / 2, 0, len / 2]) parts.push([bx(0.16, 4.9, 0.16, x, 2.45, -0.9), 0x3a3f47]);
+    const mesh = new THREE.Mesh(merged(parts), lit()), i = Math.min(road.n - 1, Math.floor(s / road.ds)), p = toWorld(road, s, side * (H + 10), 0);
+    mesh.position.set(p[0], 0, p[2]);
+    mesh.rotation.y = Math.atan2(road.TY[i], road.TX[i]) + (side > 0 ? Math.PI : 0);   // rows rise away from the road
+    return mesh;
+  };
+  const stands = [[92, -1, 36], [road.finish + 34, 1, 30]];   // far enough ahead to be in a phone's narrow view from the first frame
+  stands.forEach(([s, side, len], n) => add('stand' + n, stand(s, side, len)));
+
+  // A gantry over the finish line, with a chequered beam.
+  const gantryParts = [[bx(0.45, 0.85, 2 * H + 1.8, 0, 5.0, 0), 0x16181c]];
+  for (const side of [-1, 1]) gantryParts.push([bx(0.3, 5.4, 0.3, 0, 2.7, side * (H + 0.6)), 0xf2f2ee]);
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 21; c++) if ((r + c) % 2)
+    gantryParts.push([bx(0.47, 0.42, 0.5, 0, 4.79 + r * 0.42, -H - 0.75 + c * 0.5 + 0.25), 0xf2f2ee]);
+  const gantry = new THREE.Mesh(merged(gantryParts), lit()), fi = Math.floor(road.finish / road.ds), f = toWorld(road, road.finish, 0, 0);
   gantry.position.set(f[0], 0, f[2]); gantry.rotation.y = Math.atan2(road.TY[fi], road.TX[fi]);
-  const white = new THREE.MeshLambertMaterial({ color: 0xf6f6f6 });
-  for (const side of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.6, 0.3), white); post.position.set(0, 2.3, side * (H + 0.5)); gantry.add(post); }
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.9, 2 * H + 1.6), new THREE.MeshLambertMaterial({ color: 0xe2382f }));
-  beam.position.y = 4.6; gantry.add(beam);
   add('gantry', gantry);
+
+  // ---- trees, hills, sky ----
+  const conifer = merged([
+    [new THREE.CylinderGeometry(0.18, 0.26, 1.3, 5).translate(0, 0.65, 0), 0x6d4c30],
+    [new THREE.ConeGeometry(1.9, 2.9, 7).translate(0, 2.5, 0), 0x2b7439],
+    [new THREE.ConeGeometry(1.45, 2.5, 7).translate(0, 4.0, 0), 0x318241],
+    [new THREE.ConeGeometry(0.95, 2.1, 7).translate(0, 5.4, 0), 0x3a8f49]]);
+  const leafy = merged([
+    [new THREE.CylinderGeometry(0.2, 0.3, 2.2, 5).translate(0, 1.1, 0), 0x6d4c30],
+    [new THREE.IcosahedronGeometry(1.9, 1).scale(1, 0.85, 1).translate(0, 3.5, 0), 0x55a043],
+    [new THREE.IcosahedronGeometry(1.25, 0).translate(1.0, 2.8, 0.5), 0x478f39]]);
+  const spots = [[], []];   // [conifers, leafy]: [x, y, z, size]
+  for (let s = -40; s <= end + 70; s += 6) for (const side of [-1, 1]) {
+    const trap = trapAt(s, side), inStand = stands.some(([at, sd, len]) => sd === side && Math.abs(s - at) < len / 2 + 6);
+    const d = side * (H + (inStand ? 24 : trap > 0.5 ? trap + 5 : 7) + rnd() * rnd() * 48), p = toWorld(road, s + rnd() * 6, d, 0);
+    spots[rnd() < 0.62 ? 0 : 1].push([p[0], 0, p[2], 0.75 + rnd() * 0.85]);
+  }
+  for (let i = 0; i < 520; i++) {   // forest on the hills
+    const x = x0 - 520 + rnd() * (x1 - x0 + 1040), z = z0 - 520 + rnd() * (z1 - z0 + 1040), d = fromRoad(x, z);
+    if (d > 125 && d < 560) spots[0].push([x, hillAt(x, z) - 0.4, z, 1.5 + rnd() * 1.6]);
+  }
+  const foliage = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  [conifer, leafy].forEach((geo, kind) => {
+    const trees = new THREE.InstancedMesh(geo, foliage, spots[kind].length);
+    spots[kind].forEach(([x, y, z, size], i) => {
+      trees.setMatrixAt(i, m.makeRotationY(rnd() * 6.3).scale(v3.set(size, size * (0.85 + rnd() * 0.3), size)).setPosition(x, y, z));
+      trees.setColorAt(i, tint.setScalar(0.78 + rnd() * 0.3));
+    });
+    add(kind ? 'leafy' : 'conifers', trees);
+  });
+  // Every trackside tree stands on a soft shadow, thrown away from the sun.
+  const near = [...spots[0], ...spots[1]].filter(p => p[1] === 0);
+  const shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0x0c1a10, map: softDot(), transparent: true, opacity: 0.42, depthWrite: false }), near.length);
+  near.forEach(([x, , z, size], i) => shade.setMatrixAt(i, m.makeScale(6.5 * size, 1, 5.2 * size).setPosition(x - SUN[0] * 0.22 * size, 0.03, z - SUN[2] * 0.22 * size)));
+  add('shade', shade);
+
+  // Hills rise well away from the road, then mountains behind them.
+  const step = 55, nx = Math.ceil((x1 - x0 + 1900) / step), nz = Math.ceil((z1 - z0 + 1900) / step), hp = [], hc = [];
+  const low = new THREE.Color(0x4c9845), high = new THREE.Color(0x7fa08a);
+  const corner = (i, j) => { const x = x0 - 950 + i * step, z = z0 - 950 + j * step; return [x, hillAt(x, z), z]; };
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    const q = [corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1)];
+    if (q.every(p => p[1] === 0)) continue;
+    for (const k of [0, 2, 1, 1, 2, 3]) { hp.push(...q[k]); tint.lerpColors(low, high, Math.min(1, q[k][1] / 70)); hc.push(tint.r, tint.g, tint.b); }
+  }
+  const hillGeo = new THREE.BufferGeometry();
+  hillGeo.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3));
+  hillGeo.setAttribute('color', new THREE.Float32BufferAttribute(hc, 3));
+  hillGeo.computeVertexNormals();
+  add('hills', new THREE.Mesh(hillGeo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+
+  const puffsOfCloud = [];
+  for (let i = 0; i < 13; i++) {
+    const turn = rnd() * 6.3, far = 650 + rnd() * 750, cx = (x0 + x1) / 2 + Math.cos(turn) * far, cz = (z0 + z1) / 2 + Math.sin(turn) * far, cy = 210 + rnd() * 120;
+    for (let k = 0; k < 4; k++) puffsOfCloud.push([cx + (k - 1.5) * 52 + rnd() * 16, cy + (k === 1 || k === 2 ? 12 : 0), cz + rnd() * 30, (k === 1 || k === 2 ? 52 : 34) + rnd() * 18]);
+  }
+  const clouds = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), puffsOfCloud.length);
+  puffsOfCloud.forEach(([x, y, z, size], i) => clouds.setMatrixAt(i, m.makeScale(size * 1.4, size * 0.5, size).setPosition(x, y, z)));
+  add('clouds', clouds);
   return world;
 }
 
+// The sky: a dome that moves with the camera, pale at the horizon and blue overhead.
+function makeSky() {
+  const geo = new THREE.SphereGeometry(2400, 20, 10), p = geo.attributes.position, col = [], c = new THREE.Color();
+  const haze = new THREE.Color(HAZE), zenith = new THREE.Color(ZENITH);
+  for (let i = 0; i < p.count; i++) { c.lerpColors(haze, zenith, Math.max(0, p.getY(i) / 2400) ** 0.55); col.push(c.r, c.g, c.b); }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  sky.renderOrder = -10;
+  sky.frustumCulled = false;
+  return sky;
+}
+
 // ---------- car ----------
-export function makeCar({ color = 0x2b62e3, ghost = false } = {}) {
-  const phantom = ghost && new THREE.MeshBasicMaterial({ color: 0x8fd0ff, transparent: true, opacity: 0.35, depthWrite: false });
-  const mat = c => phantom || new THREE.MeshLambertMaterial({ color: c });
+// The body as one list of painted shapes: x forward, y up, z right. An original single-seater.
+function bodyParts() {
+  const { a, b } = CAR, BLUE = 0x2457d6, WHITE = 0xf4f5f7, DARK = 0x16181c, METAL = 0x767c86;
+  const parts = [
+    [loft([[2.27, 0.06, 0.21, 0.28], [2.05, 0.10, 0.19, 0.32], [1.78, 0.132, 0.17, 0.355]]), WHITE],              // nose cone
+    [loft([[1.78, 0.134, 0.17, 0.36], [a, 0.17, 0.15, 0.40], [0.9, 0.23, 0.13, 0.45], [0.45, 0.27, 0.12, 0.52],
+      [-0.1, 0.28, 0.12, 0.56], [-0.42, 0.26, 0.12, 0.61], [-0.58, 0.21, 0.12, 0.78], [-0.9, 0.20, 0.13, 0.62],
+      [-b, 0.16, 0.15, 0.44], [-1.62, 0.11, 0.19, 0.37]]), BLUE],                                                   // tub, airbox, engine cover
+    [loft([[0.42, 0.13, 0.50, 0.54], [0.1, 0.17, 0.50, 0.578], [-0.36, 0.17, 0.50, 0.61]]), DARK],                  // cockpit
+    [new THREE.SphereGeometry(0.125, 12, 8).translate(-0.13, 0.70, 0), WHITE],                                      // helmet
+    [bx(0.1, 0.055, 0.2, -0.03, 0.71, 0), DARK],                                                                    // visor
+    [bx(0.03, 0.1, 0.18, -0.475, 0.70, 0), DARK],                                                                   // airbox intake
+    [bx(2.5, 0.025, 1.0, 0.05, 0.105, 0), DARK],                                                                    // floor
+    [bx(0.30, 0.028, 1.46, a + 0.78, 0.13, 0), BLUE], [bx(0.16, 0.022, 1.46, a + 0.64, 0.185, 0), WHITE],           // front wing and flap
+    [bx(0.34, 0.03, 1.0, -b - 0.52, 0.84, 0), BLUE], [bx(0.14, 0.022, 1.0, -b - 0.69, 0.90, 0), WHITE],             // rear wing and flap
+    [bx(0.03, 0.07, 0.09, -1.63, 0.29, 0), 0xe2382f]                                                                // rear light
+  ];
+  for (const side of [-1, 1]) {
+    parts.push(
+      [loft([[0.55, 0.10, 0.14, 0.36], [0.3, 0.15, 0.12, 0.42], [-0.5, 0.15, 0.12, 0.40], [-0.95, 0.08, 0.14, 0.30]], side * 0.40, 10), BLUE],   // sidepod
+      [bx(0.03, 0.15, 0.17, 0.555, 0.25, side * 0.40), DARK],                                                       // its intake
+      [bx(0.36, 0.17, 0.025, a + 0.74, 0.20, side * 0.74), WHITE],                                                  // front wing endplate
+      [bx(0.05, 0.08, 0.03, a + 0.78, 0.17, side * 0.07), DARK],
+      [bx(0.50, 0.46, 0.025, -b - 0.56, 0.69, side * 0.5), WHITE],                                                  // rear wing endplate
+      [bx(0.05, 0.42, 0.04, -b - 0.46, 0.62, side * 0.12), DARK],
+      [bx(0.05, 0.06, 0.10, 0.32, 0.61, side * 0.34), BLUE], [bx(0.02, 0.02, 0.1, 0.32, 0.59, side * 0.27), DARK],  // mirror
+      [bx(0.03, 0.08, 0.03, a - 0.24, 0.45, side * 0.1), METAL], [bx(0.03, 0.08, 0.03, -b - 0.2, 0.45, side * 0.08), METAL]);   // bar mounts
+    for (const x of [a, -b]) parts.push([bx(0.24, 0.03, 0.30, x - 0.07, 0.555, side * 0.29), METAL]);                 // spring and damper mounts
+  }
+  return parts;
+}
+function wheelParts(width) {
+  const w = width / 2, rw = width * 0.82, parts = [
+    [new THREE.LatheGeometry([[0.185, -w], [0.272, -w], [R, -w + 0.045], [R, w - 0.045], [0.272, w], [0.185, w]].map(([r, y]) => new THREE.Vector2(r, y)), 22).rotateX(Math.PI / 2), 0x17181b],
+    [new THREE.CylinderGeometry(0.19, 0.19, rw, 18).rotateX(Math.PI / 2), 0xd3d7dc],
+    [new THREE.CylinderGeometry(0.065, 0.065, rw + 0.03, 8).rotateX(Math.PI / 2), 0x2a2d33],
+    [bx(0.07, 0.014, width * 0.9, 0, R - 0.003, 0), 0x3c4047]];   // one mark on the tread: the spin shows from behind
+  for (let k = 0; k < 5; k++) parts.push([bx(0.045, 0.12, rw + 0.012, 0, 0.12, 0).rotateZ(k * 2 * Math.PI / 5), 0x2a2d33]);
+  return parts;
+}
+const cache = {};
+const shape = (name, parts) => cache[name] || (cache[name] = merged(parts()));
+const bodyGeo = () => shape('body', bodyParts), wheelGeo = front => shape(front ? 'front' : 'rear', () => wheelParts(front ? 0.28 : 0.34));
+
+// Position, heading and attitude from a run.
+function place(object, attitude, run) {
+  object.position.set(run.X, 0, -run.Y);
+  object.rotation.y = Math.atan2(run.hy, run.hx);
+  attitude.position.y = run.z;
+  attitude.rotation.set(run.roll, 0, -run.pitch);
+}
+
+export function makeCar() {
+  const painted = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: 0x3a3a3a });
+  const solid = new THREE.MeshLambertMaterial({ vertexColors: true });
   const accent = new THREE.MeshLambertMaterial({ color: 0xff8a00, emissive: 0x552d00 });
-  const paint = mat(color), dark = mat(0x111111), light = mat(0xe0e0e0), metal = mat(0x777777);
+  const STEEL = 0xc9ced6, METAL = 0x767c86, ROD = 0xe3e6ea;
   const group = (name, parent) => { const g = new THREE.Group(); g.name = name; parent.add(g); return g; };
   const mesh = (parent, geo, material, x, y, z, name = '') => {
     const o = new THREE.Mesh(geo, material);
     o.position.set(x, y, z); o.name = name; parent.add(o); return o;
   };
-  const box = (parent, material, sx, sy, sz, x, y, z, name) => mesh(parent, new THREE.BoxGeometry(sx, sy, sz), material, x, y, z, name);
+  const along = (r, len) => new THREE.CylinderGeometry(r, r, len, 8).rotateX(Math.PI / 2);   // a rod across the car
 
   const object = new THREE.Group();            // position and heading
   const attitude = group('attitude', object);  // heave, roll, pitch: body and wheels hang off this
   const body = group('body', attitude);
   const { a, b } = CAR, ht = CAR.track / 2;
-  box(body, paint, a + b, 0.26, 0.48, (a - b) / 2 - 0.15, 0.34, 0);  // tub
-  box(body, paint, 0.9, 0.16, 0.26, a + 0.2, 0.32, 0);               // nose
-  box(body, metal, 0.6, 0.22, 0.36, -0.25, 0.56, 0);                 // cockpit
-  box(body, paint, 0.35, 0.05, 1.5, a + 0.7, 0.16, 0);               // front wing
-  box(body, paint, 0.4, 0.05, 1.1, -b - 0.45, 0.68, 0);              // rear wing
-  box(body, metal, 0.08, 0.3, 0.08, -b - 0.45, 0.52, 0);             // its post
-  if (!ghost) mesh(object, new THREE.PlaneGeometry(a + b + 0.7, 1.75).rotateX(-Math.PI / 2),   // a shadow that stays flat, just above plank height
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.2, depthWrite: false }), (a - b) / 2, 0.08, 0, 'shadow');
+  mesh(body, bodyGeo(), painted, 0, 0, 0);
+  const shadow = mesh(object, new THREE.PlaneGeometry((a + b + 1.0) * 64 / 36, 1.9 * 64 / 32).rotateX(-Math.PI / 2),   // stays flat, just above plank height
+    new THREE.MeshBasicMaterial({ color: 0x000000, map: softSlab(), transparent: true, opacity: 0.5, depthWrite: false }), 0, 0.08, 0, 'shadow');
 
-  box(attitude, light, 0.05, 0.05, 1.1, a + 0.16, 0.36, 0, 'rack');
-  box(attitude, light, 0.05, 0.05, 0.9, a - 0.24, 0.50, 0, 'frontBar');
-  box(attitude, light, 0.05, 0.05, 0.9, -b - 0.2, 0.50, 0, 'rearBar');
+  // The parts a player can change. Each is its own mesh, longest across the car, so it can light up, move and fatten.
+  mesh(attitude, shape('rack', () => [[along(0.034, 1.1), ROD], [along(0.055, 0.34), METAL]]), solid, a + 0.16, 0.36, 0, 'rack');
+  const bar = () => [[along(0.036, 0.9), ROD], [bx(0.04, 0.1, 0.04, 0, -0.05, 0.44), METAL], [bx(0.04, 0.1, 0.04, 0, -0.05, -0.44), METAL]];
+  mesh(attitude, shape('bar', bar), solid, a - 0.24, 0.50, 0, 'frontBar');
+  mesh(attitude, shape('bar', bar), solid, -b - 0.2, 0.50, 0, 'rearBar');
 
   const springs = group('springs', attitude);
   const frontSprings = group('frontSprings', springs), rearSprings = group('rearSprings', springs);
   const dampers = group('dampers', attitude), frontWheels = group('frontWheels', attitude);
-  const springGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.24, 8).translate(0, -0.12, 0);  // hangs from its top
-  const damperGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.24, 8).translate(0, -0.12, 0);
+  // a coil: rings down a spring that hangs from its top
+  const springGeo = shape('spring', () => [0, 1, 2, 3, 4].map(k => [new THREE.TorusGeometry(0.058, 0.017, 5, 12).rotateX(Math.PI / 2).translate(0, -0.03 - k * 0.045, 0), STEEL]));
+  const damperGeo = shape('damper', () => [[new THREE.CylinderGeometry(0.036, 0.036, 0.14, 8).translate(0, -0.07, 0), 0x2e3238], [new THREE.CylinderGeometry(0.02, 0.02, 0.24, 6).translate(0, -0.12, 0), ROD]]);
+  // two wishbones, each a V from the tub to the wheel
+  const armGeo = side => shape('arm' + side, () => {
+    const legs = [], long = Math.hypot(0.2, ARM);
+    for (const y of [-0.075, 0.075]) for (const dx of [-0.2, 0.2])
+      legs.push([new THREE.BoxGeometry(0.03, 0.022, long).rotateY(Math.atan2(-dx, side * ARM)).translate(dx / 2, y, side * ARM / 2), 0x5c626b]);
+    return legs;
+  });
 
   const wheels = [0, 1, 2, 3].map(i => {
     const front = i < 2, side = i % 2 ? 1 : -1;  // z sign: left is -z
-    const x = front ? a : -b, width = front ? 0.28 : 0.34;
+    const x = front ? a : -b;
     const steer = group('wheel' + i, front ? frontWheels : attitude);
     steer.position.set(x, R, side * ht);
-    const spin = mesh(steer, new THREE.CylinderGeometry(R, R, width, 20).rotateX(Math.PI / 2), dark, 0, 0, 0);
-    box(spin, light, 0.07, 0.03, width + 0.02, 0, R, 0);   // one block on the tread: seen from behind
-    const arm = group('arm' + i, attitude);      // pivots at the tub
-    arm.position.set(x, R, side * (ht - ARM));
-    box(arm, metal, 0.05, 0.04, ARM, 0, 0, side * ARM / 2);
-    const spring = mesh(front ? frontSprings : rearSprings, springGeo, metal, x, 0.54, side * 0.40);
-    const damper = mesh(dampers, damperGeo, light, x - 0.14, 0.54, side * 0.40);
+    const spin = mesh(steer, wheelGeo(front), solid, 0, 0, 0);
+    const arm = mesh(attitude, armGeo(side), solid, x, R, side * (ht - ARM), 'arm' + i);   // pivots at the tub
+    const spring = mesh(front ? frontSprings : rearSprings, springGeo, solid, x, 0.54, side * 0.40);
+    const damper = mesh(dampers, damperGeo, solid, x - 0.14, 0.54, side * 0.40);
     return { side, steer, spin, arm, spring, damper };
   });
 
   let toeIn = 0;            // demonstration only, on the parked car
   function update(run) {
-    object.position.set(run.X, 0, -run.Y);
-    object.rotation.y = Math.atan2(run.hy, run.hx);
-    attitude.position.y = run.z;
-    attitude.rotation.set(run.roll, 0, -run.pitch);
+    place(object, attitude, run);
+    // the shadow falls away from the sun whichever way the car points
+    const ox = -SUN[0] * 0.05, oz = -SUN[2] * 0.05, cos = Math.cos(object.rotation.y), sin = Math.sin(object.rotation.y);
+    shadow.position.set((a - b) / 2 + 0.1 + ox * cos - oz * sin, 0.08, ox * sin + oz * cos);
     wheels.forEach((w, i) => {
       const c = run.c[i];
       w.steer.position.y = R + c;
@@ -222,7 +522,7 @@ export function makeCar({ color = 0x2b62e3, ghost = false } = {}) {
     const [x, y, z] = {
       rack: [a + 0.16, 0.36, 0.52], frontSprings: [a, 0.46, 0.40], rearSprings: [-b, 0.46, 0.40],
       springs: [-b, 0.46, 0.40], dampers: [a - 0.14, 0.46, 0.40], frontBar: [a - 0.24, 0.50, 0.30],
-      rearBar: [-b - 0.2, 0.50, 0.30], body: [-0.25, 0.68, 0], frontWheels: [a, 0.58, CAR.track / 2]
+      rearBar: [-b - 0.2, 0.50, 0.30], body: [-0.4, 0.74, 0], frontWheels: [a, 0.58, CAR.track / 2]
     }[name];
     object.updateMatrixWorld(true);
     return attitude.localToWorld(new THREE.Vector3(x, y, side * z));
@@ -230,20 +530,24 @@ export function makeCar({ color = 0x2b62e3, ghost = false } = {}) {
   return { object, update, highlight, restore, animate, anchor };
 }
 
-// The rival ghost: body and four wheels only, to stay well under the phone's draw-call limit.
-export function makeRival() {
-  const material = new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.7, depthWrite: false });
-  const object = new THREE.Group(), { a, b } = CAR;
-  const add = (geo, x, y, z) => { const o = new THREE.Mesh(geo, material); o.position.set(x, y, z); object.add(o); };
-  add(new THREE.BoxGeometry(a + b + 0.5, 0.26, 0.48), (a - b) / 2, 0.34, 0);
-  for (const [x, width] of [[a, 0.28], [-b, 0.34]]) for (const side of [-1, 1])
-    add(new THREE.CylinderGeometry(R, R, width, 12).rotateX(Math.PI / 2), x, R, side * CAR.track / 2);
+// A see-through car in one colour: the car you just drove, and the rival. Body and four wheels only,
+// to stay well under the phone's draw-call limit. It writes depth, so its far side does not show through.
+export function makeGhost(color, opacity) {
+  const material = new THREE.MeshLambertMaterial({ color, transparent: true, opacity });
+  const object = new THREE.Group(), attitude = new THREE.Group();
+  object.add(attitude);
+  attitude.add(new THREE.Mesh(bodyGeo(), material));
+  const wheels = [0, 1, 2, 3].map(i => {
+    const o = new THREE.Mesh(wheelGeo(i < 2), material);
+    o.position.set(i < 2 ? CAR.a : -CAR.b, R, (i % 2 ? 1 : -1) * CAR.track / 2);
+    attitude.add(o);
+    return o;
+  });
   function update(run) {
-    object.position.set(run.X, 0, -run.Y);
-    object.rotation.y = Math.atan2(run.hy, run.hx);
+    place(object, attitude, run);
+    wheels.forEach((w, i) => { w.position.y = R + run.c[i]; w.rotation.y = run.angle[i]; });
   }
-  // yellow, orange, red: each rival is quicker than the last
-  return { object, update, setLevel: n => material.color.setHex([0xffd24a, 0xff8f2e, 0xff4a3d][n] || 0xffd24a) };
+  return { object, update, setColor: hex => material.color.setHex(hex), setOpacity: o => { material.opacity = o; } };
 }
 
 // Raised three-quarter view from the front left, backed off until the car nearly fills the width.
@@ -252,7 +556,7 @@ export function questionPose(camera, run) {
   const centre = new THREE.Vector3(run.X + 0.16 * run.hx, 0.35, -(run.Y + 0.16 * run.hy));
   const out = new THREE.Vector3(Math.cos(turn) * Math.cos(rise), Math.sin(rise), -Math.sin(turn) * Math.cos(rise));
   const corners = [];
-  for (const f of [-1.9, 2.22]) for (const l of [-0.93, 0.93]) for (const y of [0, 0.75])
+  for (const f of [-2.06, 2.3]) for (const l of [-0.93, 0.93]) for (const y of [0, 0.92])
     corners.push(new THREE.Vector3(run.X + f * run.hx - l * run.hy, y, -(run.Y + f * run.hy + l * run.hx)));
   const probe = camera.clone();
   let dist = 9;
@@ -271,42 +575,74 @@ export function questionPose(camera, run) {
 }
 
 // ---------- renderer and camera ----------
-export function createView(canvas, road) {
+export function createView(canvas, road, line) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   let ratio = Math.min(window.devicePixelRatio || 1, 2), width = 0, height = 0, yaw = null;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xa6d8f7);
-  scene.fog = new THREE.Fog(0xa6d8f7, 200, 690);   // the far ground fades into the sky
-  const sun = new THREE.DirectionalLight(0xfff2d6, 1.7);
-  sun.position.set(-4, 10, 6);
+  scene.background = new THREE.Color(HAZE);
+  scene.fog = new THREE.Fog(HAZE, 140, 1000);   // the far ground fades into the horizon
+  const sun = new THREE.DirectionalLight(0xfff0d2, 1.9);
+  sun.position.set(...SUN);
   const car = makeCar();
-  const ghostCar = makeCar({ ghost: true });
-  const rivalCar = makeRival();
-  // Tyre smoke: puffs from the rear wheels whenever the car slides or leaves the road. One mesh for all of them.
-  const PUFFS = 36, puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, depthWrite: false }), PUFFS);
+  const ghostCar = makeGhost(0x9bd4ff, 0.38);
+  const RIVAL_COLORS = [0xffd24a, 0xff8f2e, 0xff4a3d];   // yellow, orange, red: each rival is quicker than the last
+  const rivalCar = makeGhost(RIVAL_COLORS[0], 0.72);
+  const sky = makeSky();
+
+  // Tire smoke on the road, dust off it: soft puffs that face the camera. One mesh for all of them.
+  const PUFFS = 64, puffs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: softDot(), transparent: true, opacity: 0.5, depthWrite: false }), PUFFS);
   puffs.frustumCulled = false;
-  const puff = Array.from({ length: PUFFS }, () => ({ age: 9, x: 0, z: 0 })), pm = new THREE.Matrix4();
-  let nextPuff = 0, sincePuff = 0;
-  function smoke(run, dt) {
+  const puff = Array.from({ length: PUFFS }, () => ({ age: 9, x: 0, z: 0 })), pm = new THREE.Matrix4(), pv = new THREE.Vector3(), ps = new THREE.Vector3();
+  const SMOKE = new THREE.Color(0xffffff), DUST = new THREE.Color(0xc9b386);
+  for (let i = 0; i < PUFFS; i++) puffs.setColorAt(i, SMOKE);
+  // Black lines where a sliding tire has been.
+  const SKIDS = 700, skidPos = new Float32Array(SKIDS * 18), skidGeo = new THREE.BufferGeometry();
+  skidGeo.setAttribute('position', new THREE.BufferAttribute(skidPos, 3).setUsage(THREE.DynamicDrawUsage));
+  const skids = new THREE.Mesh(skidGeo, new THREE.MeshBasicMaterial({ color: 0x08090b, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide }));
+  skids.frustumCulled = false;
+  const lastAt = [null, null, null, null];
+  let nextPuff = 0, sincePuff = 0, nextSkid = 0;
+  function trail(run, dt) {
     sincePuff += dt;
-    const sliding = run && run.vx > 3 && (Math.abs(run.vy) / Math.max(run.vx, 4) > 0.18 || run.off[0] || run.off[1] || run.off[2] || run.off[3]);
-    if (sliding && sincePuff > 0.035) {
+    const anyOff = run && (run.off[0] || run.off[1] || run.off[2] || run.off[3]);
+    const sliding = run && run.vx > 3 && (Math.abs(run.vy) / Math.max(run.vx, 4) > 0.18 || anyOff);
+    if (sliding && sincePuff > 0.03) {
       sincePuff = 0;
       for (const side of [-1, 1]) {
-        const p = puff[nextPuff]; nextPuff = (nextPuff + 1) % PUFFS; p.age = 0;
+        const p = puff[nextPuff];
+        puffs.setColorAt(nextPuff, anyOff ? DUST : SMOKE);
+        nextPuff = (nextPuff + 1) % PUFFS; p.age = 0;
         p.x = run.X - CAR.b * run.hx - side * CAR.track / 2 * run.hy; p.z = -(run.Y - CAR.b * run.hy + side * CAR.track / 2 * run.hx);
       }
+      puffs.instanceColor.needsUpdate = true;
     }
     puff.forEach((p, i) => {
       p.age += dt;
-      const size = p.age < 0.6 ? 0.25 + 1.3 * p.age : 0;
-      puffs.setMatrixAt(i, pm.makeScale(size, size, size).setPosition(p.x, 0.2 + 1.3 * p.age, p.z));
+      const size = p.age < 0.9 ? Math.min(0.5 + 2.6 * p.age, 7 * (0.9 - p.age)) : 0;   // swells, then thins away
+      puffs.setMatrixAt(i, pm.compose(pv.set(p.x, 0.25 + 1.1 * p.age, p.z), camera.quaternion, ps.set(size, size, 1)));
     });
     puffs.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < 4; i++) {
+      if (!sliding || run.off[i]) { lastAt[i] = null; continue; }
+      const f = i < 2 ? CAR.a : -CAR.b, l = (i % 2 ? -1 : 1) * CAR.track / 2;
+      const x = run.X + f * run.hx - l * run.hy, z = -(run.Y + f * run.hy + l * run.hx), was = lastAt[i];
+      if (!was) { lastAt[i] = [x, z]; continue; }
+      const dx = x - was[0], dz = z - was[1], len = Math.hypot(dx, dz);
+      if (len < 0.8) continue;
+      if (len < 5) {   // longer than that is a put-back, not a slide
+        const ox = -dz / len * 0.13, oz = dx / len * 0.13;
+        skidPos.set([was[0] - ox, 0.012, was[1] - oz, was[0] + ox, 0.012, was[1] + oz, x - ox, 0.012, z - oz,
+          was[0] + ox, 0.012, was[1] + oz, x + ox, 0.012, z + oz, x - ox, 0.012, z - oz], nextSkid * 18);
+        nextSkid = (nextSkid + 1) % SKIDS;
+        skidGeo.attributes.position.needsUpdate = true;
+      }
+      lastAt[i] = [x, z];
+    }
   }
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x6f8f5f, 1.7), sun, buildWorld(road), car.object, ghostCar.object, rivalCar.object, puffs);
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 700);
+
+  scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x6f8f5f, 1.55), sun, sky, buildWorld(road, line), car.object, ghostCar.object, rivalCar.object, skids, puffs);
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 2600);
   const look = new THREE.Vector3();
   let asking = null;          // the question view: { parked, from, fromLook, t }
 
@@ -321,11 +657,12 @@ export function createView(canvas, road) {
       camera.fov = h >= w ? 62 : 50;
       camera.updateProjectionMatrix();
     }
-    ghostCar.object.visible = !!ghost;
-    if (ghost) ghostCar.update(ghost);
+    // The ghost starts exactly where the car does, so it fades in as the two come apart.
+    const apart = ghost ? Math.hypot(ghost.X - run.X, ghost.Y - run.Y) : 0;
+    ghostCar.object.visible = apart > 1.2;
+    if (ghost) { ghostCar.update(ghost); ghostCar.setOpacity(0.42 * Math.min(1, (apart - 1.2) / 2.5)); }
     rivalCar.object.visible = !!rival;
     if (rival) rivalCar.update(rival);
-    smoke(asking ? null : run, dt);
     if (asking) {
       car.update(asking.parked);
       asking.t = Math.min(1, asking.t + dt / 0.6);
@@ -345,13 +682,18 @@ export function createView(canvas, road) {
       look.set(x + 9 * fx, 0, z + 9 * fz);
       camera.lookAt(look);
     }
+    sky.position.copy(camera.position);
+    trail(asking ? null : run, dt);   // after the camera, which the puffs face
     renderer.render(scene, camera);
   }
 
   return {
     render,
-    reset() { yaw = null; asking = null; car.restore(); },
-    setRivalLevel(n) { rivalCar.setLevel(n); },
+    reset() {
+      yaw = null; asking = null; car.restore();
+      skidPos.fill(0); skidGeo.attributes.position.needsUpdate = true; lastAt.fill(null);
+    },
+    setRivalLevel(n) { rivalCar.setColor(RIVAL_COLORS[n] || RIVAL_COLORS[0]); },
     // Park the finished car flat with straight wheels, light up the candidate parts and move the camera round.
     ask(run, names) {
       const parked = { X: run.X, Y: run.Y, hx: run.hx, hy: run.hy, s: run.s, z: 0, roll: 0, pitch: 0, c: [0, 0, 0, 0], angle: [0, 0, 0, 0] };

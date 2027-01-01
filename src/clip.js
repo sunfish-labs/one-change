@@ -72,7 +72,12 @@ function drawTop(ctx, road, v, at, cx) {
   // keep a car that has run wide inside its half: past 3 m the road slides instead
   const view = topView(road, at, cx + (d - Math.max(-3, Math.min(3, d))) * k, cy, k);
   const lo = at - 9, hi = at + 18;
-  strip(ctx, view, lo, hi, -H2, H2, '#3f444c');
+  strip(ctx, view, lo, hi, -H2, H2, '#41464e');
+  for (let p = Math.floor(lo / 2) * 2; p < hi; p += 2) {   // kerbs where the road bends, as in the 3D view
+    const i = Math.max(0, Math.min(road.n - 9, Math.floor(p / road.ds)));
+    if (Math.abs(road.TX[i] * road.TY[i + 8] - road.TY[i] * road.TX[i + 8]) > 1e-3)
+      for (const side of [-1, 1]) strip(ctx, view, p, p + 2, side * (H2 - 0.95), side * (H2 - 0.3), (p / 2) % 2 ? '#f2f2ee' : '#e2382f');
+  }
   strip(ctx, view, lo, hi, H2 - 0.22, H2 - 0.08, '#eee');
   strip(ctx, view, lo, hi, -H2 + 0.08, -H2 + 0.22, '#eee');
   for (let p = Math.floor(lo / 9) * 9; p < hi; p += 9) strip(ctx, view, p, p + 3, -0.06, 0.06, '#eee');
@@ -83,19 +88,25 @@ function drawTop(ctx, road, v, at, cx) {
     for (let col = Math.floor(-H2 / PLANKS.width); col * PLANKS.width < H2; col++)
       if ((col + n) % 2 === 0) strip(ctx, view, s0, s0 + PLANKS.len, col * PLANKS.width, (col + 1) * PLANKS.width, '#e2c48a');
   });
-  for (let p = Math.ceil(lo / 20) * 20; p < hi; p += 20) for (const side of [H2 + 0.6, -H2 - 0.6]) {
-    const [x, y] = view.xy(p, side); box(ctx, x, y, 9, 9, '#d8d8d8');
-  }
 
   const [x, y] = view.xy(s, d), a = CAR.a * k, b = CAR.b * k, ht = CAR.track / 2 * k;
   const psi = Math.atan2(view.tx * v(3) - view.ty * v(2), view.tx * v(2) + view.ty * v(3));
   ctx.save();
   ctx.translate(x, y); ctx.rotate(-psi);                    // car frame: up is forward, left is left
-  box(ctx, 0, (b - a) / 2 + 6, 0.48 * k, a + b + 12, '#2b62e3');
-  box(ctx, 0, -a - 0.2 * k, 0.26 * k, 0.9 * k, '#2b62e3');
-  box(ctx, 0, -a - 0.7 * k, 1.5 * k, 0.35 * k, '#2b62e3');
-  box(ctx, 0, b + 0.45 * k, 1.1 * k, 0.4 * k, '#2b62e3');
-  box(ctx, 0, 0.25 * k, 0.36 * k, 0.6 * k, '#1c3f99');
+  // The same car as the 3D view, from above. In this frame x is to the right and forward is up (-y).
+  const shape = (pts, color) => poly(ctx, pts.map(([l, f]) => [l * k, -f * k]).concat(pts.map(([l, f]) => [-l * k, -f * k]).reverse()), color);
+  box(ctx, 0, -0.05 * k, 1.0 * k, 2.5 * k, '#16181c');                                   // floor
+  for (const side of [-1, 1]) box(ctx, side * 0.40 * k, 0.2 * k, 0.3 * k, 1.5 * k, '#2457d6');   // sidepods
+  box(ctx, 0, -(CAR.a + 0.78) * k, 1.46 * k, 0.3 * k, '#2457d6');                        // front wing
+  box(ctx, 0, (CAR.b + 0.52) * k, 1.0 * k, 0.36 * k, '#2457d6');                         // rear wing
+  for (const side of [-1, 1]) {
+    box(ctx, side * 0.74 * k, -(CAR.a + 0.74) * k, 0.05 * k, 0.36 * k, '#f4f5f7');
+    box(ctx, side * 0.5 * k, (CAR.b + 0.56) * k, 0.05 * k, 0.5 * k, '#f4f5f7');
+  }
+  shape([[0.134, 1.78], [0.17, 1.35], [0.23, 0.9], [0.27, 0.45], [0.28, -0.1], [0.26, -0.42], [0.2, -0.9], [0.16, -1.25], [0.11, -1.62]], '#2457d6');
+  shape([[0.06, 2.27], [0.10, 2.05], [0.134, 1.78]], '#f4f5f7');                         // nose cone
+  shape([[0.13, 0.42], [0.17, 0.1], [0.17, -0.36]], '#16181c');                          // cockpit
+  ctx.fillStyle = '#f4f5f7'; ctx.beginPath(); ctx.arc(0, 0.13 * k, 0.125 * k, 0, 7); ctx.fill();   // helmet
   [[-ht, -a], [ht, -a], [-ht, b], [ht, b]].forEach(([wx, wy], i) => {
     ctx.save();
     ctx.translate(wx, wy); ctx.rotate(-v(4 + i));
@@ -119,8 +130,10 @@ function drawRear(ctx, v, cx) {
   ctx.save();
   ctx.translate(cx, ride - z * up);
   ctx.rotate(Math.atan(4 * roll));
-  box(ctx, 0, 0, 0.62 * k, 0.32 * k, '#2b62e3');
-  box(ctx, 0, -0.26 * k, 0.34 * k, 0.2 * k, '#1c3f99');
+  box(ctx, 0, 0, 0.62 * k, 0.32 * k, '#2457d6');
+  box(ctx, 0, -0.26 * k, 0.34 * k, 0.2 * k, '#1b46b3');
+  box(ctx, 0, -0.5 * k, 1.0 * k, 0.05 * k, '#2457d6');                                   // rear wing and its endplates
+  for (const side of [-1, 1]) box(ctx, side * 0.5 * k, -0.36 * k, 0.04 * k, 0.4 * k, '#f4f5f7');
   ctx.restore();
   ctx.strokeStyle = '#ff8a00'; ctx.lineWidth = 3; ctx.setLineDash([12, 10]);
   ctx.beginPath(); ctx.moveTo(cx - 170, ride); ctx.lineTo(cx + 170, ride); ctx.stroke();
