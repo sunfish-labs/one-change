@@ -651,13 +651,14 @@ export function makeCar() {
   // The parts that can be tapped glow and fade: k runs 0..1.
   const GLOW = new THREE.Color(0x552d00), WARM = new THREE.Color(0xff8a00), HOT = new THREE.Color(0xffd7a0);
   function pulse(k) { accent.emissive.copy(GLOW).multiplyScalar(1 + 2.5 * k); accent.color.copy(WARM).lerp(HOT, 0.45 * k); }
-  // Which of these named parts a ray hits first: only the pieces that are lit up count.
+  // Which of these named parts a ray lands on. Only what is in front counts: a ray that meets the bodywork
+  // first lands on no part, even with a part behind it.
   function hit(ray, names) {
-    let best = null, near = Infinity;
     object.updateMatrixWorld(true);
-    for (const name of names) for (const h of ray.intersectObject(object.getObjectByName(name), true))
-      if (!h.object.userData.plain && h.distance < near) { near = h.distance; best = name; }
-    return best;
+    const first = ray.intersectObject(attitude, true)[0];
+    if (!first || first.object.userData.plain) return null;
+    for (let o = first.object; o && o !== object; o = o.parent) if (names.includes(o.name)) return o.name;
+    return null;
   }
   return { object, update, highlight, restore, animate, anchor, pulse, hit };
 }
@@ -884,14 +885,28 @@ export function createView(canvas, road, line) {
       car.highlight(names);
     },
     animatePart(name, anim, k) { if (asking) asking.picked = true; car.animate(name, anim, k); },
-    // Which of these parts is under a tap at (x, y) in CSS pixels, if any. A thin part is easy to miss, so
-    // a tap that hits nothing takes the nearest part within a thumb's width.
+    // Which parts a thumb at (x, y) in CSS pixels is on, on the question screen: to point out their labels and
+    // never to choose. Parts sit too close for a thumb to choose between (a spring and its damper are 11 px
+    // apart), and a wrong choice costs the player a star. Null until the camera has settled.
     partAt(x, y, names) {
+      if (!asking || asking.t < 1 || asking.picked) return null;
       camera.updateMatrixWorld(true);
-      ray.setFromCamera(new THREE.Vector2(x / canvas.clientWidth * 2 - 1, 1 - y / canvas.clientHeight * 2), camera);
-      let best = car.hit(ray, names), reach = 44;
-      if (!best) for (const name of names) { const p = this.partPoint(name), r = Math.hypot(p.x - x, p.y - y); if (r < reach) { reach = r; best = name; } }
-      return best;
+      const at = (dx, dy) => {
+        ray.setFromCamera(new THREE.Vector2((x + dx) / canvas.clientWidth * 2 - 1, 1 - (y + dy) / canvas.clientHeight * 2), camera);
+        return car.hit(ray, names);
+      };
+      const near = new Set();
+      for (let k = -1; k < 8; k++) { const r = k < 0 ? 0 : 22, name = at(r * Math.cos(k * Math.PI / 4), r * Math.sin(k * Math.PI / 4)); if (name) near.add(name); }
+      // Eight rays can slip past a thin part (a damper is 5 px wide), so every piece of every part is also
+      // measured from the tap on the screen.
+      const v = new THREE.Vector3();
+      for (const name of names) car.object.getObjectByName(name).traverse(o => {
+        if (!o.geometry || o.userData.plain) return;
+        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+        v.copy(o.geometry.boundingSphere.center).applyMatrix4(o.matrixWorld).project(camera);
+        if (Math.hypot((v.x + 1) / 2 * canvas.clientWidth - x, (1 - v.y) / 2 * canvas.clientHeight - y) < 30) near.add(name);
+      });
+      return [...near];
     },
     // screen position of a part, in CSS pixels
     partPoint(name) {

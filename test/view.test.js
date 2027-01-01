@@ -96,12 +96,15 @@ test('from the first bend on, nothing that stands up is where a lost car can sli
   assert.ok(checked > 5000);
 });
 
-test('a tap on a part picks that part, and a tap on bare ground picks none', () => {
+test('a tap lands on a part only when that part is in front', () => {
   const car = makeCar(), down = (x, z) => new THREE.Raycaster(new THREE.Vector3(x, 5, z), new THREE.Vector3(0, -1, 0));
   car.update({ X: 0, Y: 0, hx: 1, hy: 0, s: 0, z: 0, roll: 0, pitch: 0, c: [0, 0, 0, 0], angle: [0, 0, 0, 0] });
   const front = ['rack', 'frontSprings', 'frontWheels'];
-  assert.equal(car.hit(down(CAR.a + 0.16, 0.3), front), 'rack');
+  assert.equal(car.hit(new THREE.Raycaster(new THREE.Vector3(5, 0.36, -0.45), new THREE.Vector3(-1, 0, 0)), front), 'rack');
   assert.equal(car.hit(down(CAR.a, CAR.track / 2), front), 'frontWheels');
+  assert.equal(car.hit(down(CAR.a, 0.4), ['springs', 'dampers']), null, 'a spring under its mount is not in front');
   assert.equal(car.hit(down(5, 5), front), null);
-  assert.equal(car.hit(down(0.5, 0), ['springs', 'dampers']), null, 'the blue bodywork is not a part');
+  assert.equal(car.hit(down(0.9, 0.4), ['body']), 'body', 'the floor beside the tub is the ride height part');
+  assert.equal(car.hit(down(0.5, 0), ['body']), null, 'the blue bodywork is not: the floor under it must not be picked through it');
+  assert.equal(car.hit(down(CAR.a, CAR.track / 2), ['rack']), null, 'a wheel is not a part unless it is one of the choices');
 });

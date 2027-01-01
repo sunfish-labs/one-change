@@ -25,6 +25,8 @@ button { color: #fff; background: #333a41; border: 1px solid #778; border-radius
 #lines line { stroke: #ff8a00; stroke-width: 2; }
 .label { position: absolute; top: 0; left: 0; max-width: 72%; text-align: left; background: rgba(20,20,20,.92); border-color: #ff8a00; border-radius: 12px; box-shadow: 0 3px 0 #a85400; transition: opacity .25s; }
 .label b, .label span { display: block; }
+.label.nudge { animation: nudge .5s; }
+@keyframes nudge { 35% { background: #ff8a00; color: #111; } }
 .label span { font-weight: 400; font-size: 14px; }
 .label:disabled { opacity: .45; border-color: #666; box-shadow: 0 3px 0 #333; color: #aaa; }
 .label.chosen:disabled { opacity: 1; border-color: #ff8a00; box-shadow: 0 3px 0 #a85400; color: #fff; }

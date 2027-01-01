@@ -43,7 +43,11 @@ function releaseAll() { pointers.clear(); keys.clear(); steerId = null; touchSte
 
 pad.addEventListener('pointerdown', e => {
   // on the question screen a tap on a glowing part counts as a tap on its label
-  if (state === 'question') { ui.tapPart(view.partAt(e.clientX, e.clientY, fault.parts.filter(p => !tried.includes(p.id)).map(p => p.mesh))); return; }
+  if (state === 'question') {
+    const near = view.partAt(e.clientX, e.clientY, fault.parts.filter(p => !tried.includes(p.id)).map(p => p.mesh));
+    if (near) ui.nudge(near);
+    return;
+  }
   if (!run || run.finished) return;
   pad.setPointerCapture(e.pointerId);
   pointers.add(e.pointerId);

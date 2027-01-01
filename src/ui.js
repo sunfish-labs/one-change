@@ -45,10 +45,13 @@ export function showQuestion(fault, tried, onPick) {
   });
 }
 
-// A tap on the part itself does what a tap on its label does.
-export function tapPart(mesh) {
-  const l = labels.find(l => l.part.mesh === mesh);
-  if (l && !l.button.disabled) l.button.click();
+// A tap on the car or the ground chooses nothing: flash the labels of the parts under the thumb (all of them if none), so the player taps a label.
+export function nudge(meshes) {
+  for (const l of labels) if (!l.button.disabled && (!meshes.length || meshes.includes(l.part.mesh))) {
+    l.button.classList.remove('nudge');
+    void l.button.offsetWidth;   // restart the animation
+    l.button.classList.add('nudge');
+  }
 }
 
 export function placeLabels(point) {
