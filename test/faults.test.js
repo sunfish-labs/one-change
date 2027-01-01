@@ -37,6 +37,7 @@ function drive(setup, opts = {}) {
     if (run.stops && !m.firstStop) m.firstStop = run.s;
     if (run.air[0] || run.air[1] || run.air[2] || run.air[3]) m.air++;
     if (run.off[0] && run.off[1] && run.off[2] && run.off[3]) m.off++;
+    if (run.off[0] || run.off[1] || run.off[2] || run.off[3]) m.anyOff = (m.anyOff || 0) + 1;
     const c = RIPPLES.s0 + (crest + 0.5) * RIPPLES.wave;
     if (c < RIPPLES.s1 && run.s >= c) { m.crestZ.push(run.z); crest++; }
     where[Math.round(run.s / 20) * 20] = run.d;
@@ -155,7 +156,8 @@ test('the rival drives a racing line: wide before each bend, inside at its middl
   const road = buildRoad(), line = racingLine(road);
   for (let j = 0; j < road.n; j++) assert.ok(Math.abs(line.d[j]) <= 3, 'the line stays 1.5 m inside the road edge');
   assert.equal(line.d[0], 0, 'it leaves from the player\'s spot');
-  const w = drive(RIVAL, { line: true }).where;   // where the car actually went, not where it aimed
+  const shipped = drive(RIVAL, { line: true }), w = shipped.where;   // where the car actually went, not where it aimed
+  assert.ok(!shipped.anyOff, 'the rival as shipped never puts a wheel off the road');
   // bend 1 is a left (136 to 270 m), bend 2 a right (326 to 460 m), then a left-right S (506 to 660 m). Left is +.
   assert.ok(w[100] < -2 && w[200] > 2.5, 'bend 1: right side on the way in, left kerb in the middle: ' + w[100] + ', ' + w[200]);
   assert.ok(w[400] < -2.5, 'bend 2: right kerb in the middle: ' + w[400]);
@@ -165,4 +167,11 @@ test('the rival drives a racing line: wide before each bend, inside at its middl
   assert.equal(onLine.off, 0);
   assert.ok(onLine.time < centre.time - 0.3, 'the line is quicker: ' + onLine.time + ' vs ' + centre.time);
   assert.ok(onLine.slip < centre.slip, 'and asks less of the tires: ' + onLine.slip + ' vs ' + centre.slip);
+});
+
+test('a thumb can copy the rival: 20 wobbly drives along the racing line, good car and every right fix, none lost', () => {
+  const lost = m => m.slip > 0.5 || m.off > 0;
+  const count = setup => Array.from({ length: 20 }, (_, i) => drive(setup, { line: true, seed: (i + 1) * 7919 })).filter(lost).length;
+  assert.equal(count({}), 0, 'good car');
+  for (const f of FAULTS) assert.equal(count(setupFor(f, f.parts.find(p => p.right).id)), 0, f.id + ' right fix');
 });
