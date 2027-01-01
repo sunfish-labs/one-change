@@ -53,8 +53,9 @@ let pending = 0;
 function send() {
   clearTimeout(pending);
   pending = 0;
-  if (!VISITS_ENDPOINT || typeof navigator === 'undefined' || !navigator.sendBeacon || isLocal()) return;
-  try { navigator.sendBeacon(VISITS_ENDPOINT, new URLSearchParams(visitFields(events, visit, id, navigator.userAgent))); } catch (err) {}
+  if (!VISITS_ENDPOINT || typeof navigator === 'undefined' || typeof fetch === 'undefined' || isLocal()) return;
+  // fetch, not sendBeacon: ad blockers stop beacons (seen in Chrome). keepalive lets it finish as the page closes
+  try { fetch(VISITS_ENDPOINT, { method: 'POST', keepalive: true, body: new URLSearchParams(visitFields(events, visit, id, navigator.userAgent)) }).catch(() => {}); } catch (err) {}
 }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') send(); });
 if (typeof window !== 'undefined') window.addEventListener('pagehide', send);
