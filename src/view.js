@@ -4,10 +4,11 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { CAR, PLANKS, RIPPLES } from './sim.js';
 import { grinding, slipping as slips } from './sound.js';   // one rule for the picture and the sound
+import { LOOKS } from './config.js';
 
 const R = 0.30;                 // wheel radius, m
 const ARM = 0.57;               // suspension arm length, tub to wheel, m
-const HAZE = 0xd3eafb, ZENITH = 0x3f8fe0;   // sky at the horizon and overhead; the fog is the horizon colour
+const HAZE = LOOKS[0].haze;   // sky at the horizon; the fog is the horizon colour. setLook changes both with the day's car.
 const SUN = [-4, 10, 6];
 
 // Road coordinates (s along, d left of centre, h up) to world. Extrapolates past both ends.
@@ -457,20 +458,26 @@ export function buildWorld(road, line) {
 
 // The sky: a dome that moves with the camera, pale at the horizon and blue overhead.
 function makeSky() {
-  const geo = new THREE.SphereGeometry(2400, 20, 10), p = geo.attributes.position, col = [], c = new THREE.Color();
-  const haze = new THREE.Color(HAZE), zenith = new THREE.Color(ZENITH);
-  for (let i = 0; i < p.count; i++) { c.lerpColors(haze, zenith, Math.max(0, p.getY(i) / 2400) ** 0.55); col.push(c.r, c.g, c.b); }
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const geo = new THREE.SphereGeometry(2400, 20, 10), p = geo.attributes.position, c = new THREE.Color();
+  const col = new THREE.Float32BufferAttribute(p.count * 3, 3), haze = new THREE.Color(), zenith = new THREE.Color();
+  geo.setAttribute('color', col);
+  const paint = look => {
+    haze.set(look.haze); zenith.set(look.zenith);
+    for (let i = 0; i < p.count; i++) { c.lerpColors(haze, zenith, Math.max(0, p.getY(i) / 2400) ** 0.55); col.setXYZ(i, c.r, c.g, c.b); }
+    col.needsUpdate = true;
+  };
+  paint(LOOKS[0]);
   const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
   sky.renderOrder = -10;
   sky.frustumCulled = false;
+  sky.userData.paint = paint;
   return sky;
 }
 
 // ---------- car ----------
 // The body as one list of painted shapes: x forward, y up, z right. An original single-seater.
 function bodyParts() {
-  const { a, b } = CAR, BLUE = 0x2457d6, WHITE = 0xf4f5f7, DARK = 0x16181c, METAL = 0x767c86;
+  const { a, b } = CAR, BLUE = LOOKS[0].paint, WHITE = 0xf4f5f7, DARK = 0x16181c, METAL = 0x767c86;
   const parts = [
     [loft([[2.27, 0.06, 0.21, 0.28], [2.05, 0.10, 0.19, 0.32], [1.78, 0.132, 0.17, 0.355]]), WHITE],              // nose cone
     [loft([[1.78, 0.134, 0.17, 0.36], [a, 0.17, 0.15, 0.40], [0.9, 0.23, 0.13, 0.45], [0.45, 0.27, 0.12, 0.52],
@@ -539,7 +546,12 @@ export function makeCar() {
   const attitude = group('attitude', object);  // heave, roll, pitch: body and wheels hang off this
   const body = group('body', attitude);
   const { a, b } = CAR, ht = CAR.track / 2;
-  mesh(body, bodyGeo(), painted, 0, 0, 0).userData.plain = true;   // "ride height" lights up the floor, not the whole car
+  const shell = mesh(body, bodyGeo(), painted, 0, 0, 0);
+  shell.userData.plain = true;   // "ride height" lights up the floor, not the whole car
+  // The painted panels, found once by the first car's color, so another day's paint can be written over them.
+  const shade = shell.geometry.attributes.color, tint = new THREE.Color(LOOKS[0].paint), panels = [];
+  for (let i = 0; i < shade.count; i++) if (Math.abs(shade.getX(i) - tint.r) + Math.abs(shade.getY(i) - tint.g) + Math.abs(shade.getZ(i) - tint.b) < 0.004) panels.push(i);
+  function setPaint(hex) { tint.set(hex); for (const i of panels) shade.setXYZ(i, tint.r, tint.g, tint.b); shade.needsUpdate = true; }
   mesh(body, shape('floor', () => [[bx(2.5, 0.03, 1.04, 0.05, 0.105, 0), 0x16181c]]), solid, 0, 0, 0);
   // The rear light brightens while the brake is held.
   const brakeLight = mesh(body, new THREE.BoxGeometry(0.03, 0.08, 0.15), new THREE.MeshBasicMaterial({ color: 0x8c1a14 }), -1.635, 0.34, 0, 'brakeLight');
@@ -661,7 +673,7 @@ export function makeCar() {
     for (let o = first.object; o && o !== object; o = o.parent) if (names.includes(o.name)) return o.name;
     return null;
   }
-  return { object, update, highlight, restore, animate, anchor, pulse, hit };
+  return { object, update, highlight, restore, animate, anchor, pulse, hit, setPaint };
 }
 
 // A see-through car in one colour: the car you just drove, and the rival. Body and four wheels only,
@@ -877,6 +889,13 @@ export function createView(canvas, road, line) {
       if (!putBack) { skidPos.fill(0); skidGeo.attributes.position.needsUpdate = true; }
     },
     setRivalLevel(n) { rivalCar.setColor(RIVAL_COLORS[n] || RIVAL_COLORS[0]); },
+    // The day's car: its paint and its sky (config.js LOOKS). No new meshes, so the draw calls do not move.
+    setLook(i) {
+      const l = LOOKS[((i % LOOKS.length) + LOOKS.length) % LOOKS.length];
+      car.setPaint(l.paint); sky.userData.paint(l);
+      scene.background.set(l.haze); scene.fog.color.set(l.haze); sun.color.set(l.sun);
+      world.getObjectByName('clouds').material.color.set(l.clouds);
+    },
     // Park the finished car flat with straight wheels, light up the candidate parts and move the camera round.
     ask(run, names) {
       const parked = { X: run.X, Y: run.Y, hx: run.hx, hy: run.hy, s: run.s, z: 0, roll: 0, pitch: 0, c: [0, 0, 0, 0], angle: [0, 0, 0, 0] };

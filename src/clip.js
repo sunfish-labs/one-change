@@ -74,6 +74,7 @@ function poly(ctx, pts, color) {
   pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
   ctx.closePath(); ctx.fillStyle = color; ctx.fill();
 }
+let PAINT = '#2457d6';   // the car's paint, set for each clip from the day's look
 function box(ctx, x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(x - w / 2, y - h / 2, w, h); }
 
 // A road-following quad strip between s0..s1 and d0..d1.
@@ -129,14 +130,14 @@ function drawTop(ctx, road, v, at, cx, marks, tick) {
   // The same car as the 3D view, from above. In this frame x is to the right and forward is up (-y).
   const shape = (pts, color) => poly(ctx, pts.map(([l, f]) => [l * k, -f * k]).concat(pts.map(([l, f]) => [-l * k, -f * k]).reverse()), color);
   box(ctx, 0, -0.05 * k, 1.0 * k, 2.5 * k, '#16181c');                                   // floor
-  for (const side of [-1, 1]) box(ctx, side * 0.40 * k, 0.2 * k, 0.3 * k, 1.5 * k, '#2457d6');   // sidepods
-  box(ctx, 0, -(CAR.a + 0.78) * k, 1.46 * k, 0.3 * k, '#2457d6');                        // front wing
-  box(ctx, 0, (CAR.b + 0.52) * k, 1.0 * k, 0.36 * k, '#2457d6');                         // rear wing
+  for (const side of [-1, 1]) box(ctx, side * 0.40 * k, 0.2 * k, 0.3 * k, 1.5 * k, PAINT);   // sidepods
+  box(ctx, 0, -(CAR.a + 0.78) * k, 1.46 * k, 0.3 * k, PAINT);                        // front wing
+  box(ctx, 0, (CAR.b + 0.52) * k, 1.0 * k, 0.36 * k, PAINT);                         // rear wing
   for (const side of [-1, 1]) {
     box(ctx, side * 0.74 * k, -(CAR.a + 0.74) * k, 0.05 * k, 0.36 * k, '#f4f5f7');
     box(ctx, side * 0.5 * k, (CAR.b + 0.56) * k, 0.05 * k, 0.5 * k, '#f4f5f7');
   }
-  shape([[0.134, 1.78], [0.17, 1.35], [0.23, 0.9], [0.27, 0.45], [0.28, -0.1], [0.26, -0.42], [0.2, -0.9], [0.16, -1.25], [0.11, -1.62]], '#2457d6');
+  shape([[0.134, 1.78], [0.17, 1.35], [0.23, 0.9], [0.27, 0.45], [0.28, -0.1], [0.26, -0.42], [0.2, -0.9], [0.16, -1.25], [0.11, -1.62]], PAINT);
   shape([[0.06, 2.27], [0.10, 2.05], [0.134, 1.78]], '#f4f5f7');                         // nose cone
   shape([[0.06, 1.78], [0.075, 1.35], [0.1, 0.9], [0.12, 0.45], [0.12, -0.42], [0.09, -0.9], [0.07, -1.25], [0.05, -1.62]], '#f4f5f7');   // stripe
   shape([[0.13, 0.42], [0.17, 0.1], [0.17, -0.36]], '#16181c');                          // cockpit
@@ -164,9 +165,9 @@ function drawRear(ctx, v, cx, sparks, f) {
   ctx.save();
   ctx.translate(cx, ride - z * up);
   ctx.rotate(Math.atan(4 * roll));
-  box(ctx, 0, 0, 0.62 * k, 0.32 * k, '#2457d6');
+  box(ctx, 0, 0, 0.62 * k, 0.32 * k, PAINT);
   box(ctx, 0, -0.26 * k, 0.34 * k, 0.2 * k, '#1b46b3');
-  box(ctx, 0, -0.5 * k, 1.0 * k, 0.05 * k, '#2457d6');                                   // rear wing and its endplates
+  box(ctx, 0, -0.5 * k, 1.0 * k, 0.05 * k, PAINT);                                   // rear wing and its endplates
   for (const side of [-1, 1]) box(ctx, side * 0.5 * k, -0.36 * k, 0.04 * k, 0.4 * k, '#f4f5f7');
   ctx.restore();
   if (sparks) {   // riding the bump stops: sparks from under the floor
@@ -184,6 +185,7 @@ function drawRear(ctx, v, cx, sparks, f) {
 }
 
 export function drawFrame(ctx, clip, f) {
+  if (clip.paint) PAINT = clip.paint;
   ctx.fillStyle = '#58a84a'; ctx.fillRect(0, 0, W, H);   // grass
   clip.halves.forEach((half, side) => {
     const base = half.ticks[f] * F, v = i => half.data[base + i], cx = 180 + 360 * side;
@@ -209,10 +211,10 @@ export function drawFrame(ctx, clip, f) {
   ctx.restore();
 }
 
-export function buildClip({ road, curves, fault, first, attempt, text }) {
+export function buildClip({ road, curves, fault, first, attempt, text, paint }) {
   const before = replay(road, curves, first.setup, first.rec), after = replay(road, curves, attempt.setup, attempt.rec);
   const distances = clipDistances(before.s, fault.clipStart);
-  return { road, distances, text, halves: [before, after].map(r => ({ data: r.data, ticks: ticksAt(r.s, distances), marks: skidMarks(road, r.data, r.n) })) };
+  return { road, distances, text, paint, halves: [before, after].map(r => ({ data: r.data, ticks: ticksAt(r.s, distances), marks: skidMarks(road, r.data, r.n) })) };
 }
 
 // ---------- encoding ----------

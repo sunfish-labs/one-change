@@ -4,10 +4,10 @@ import { FAULTS, RIVALS, RIVAL_LEAD, setupFor, faultIndex, driveEnds } from './f
 import { selfTest, EXPECTED } from './selftest.js';
 import { createView } from './view.js';
 import * as ui from './ui.js';
-import { lockedStars, resultLine, rivalText, starRow, verdict } from './text.js';
+import { lockedStars, nextStreak, resultLine, rivalText, starRow, verdict } from './text.js';
 import { log, events, checkReturn } from './log.js';
 import { createSound } from './sound.js';
-import { SOUND } from './config.js';
+import { SOUND, LOOKS } from './config.js';
 
 const $ = id => document.getElementById(id);
 const pad = $('pad'), MAX_TICKS = 45 * HZ;   // the sim ends a run at 45 s
@@ -25,7 +25,7 @@ const newRecording = () => ({ steer: new Int8Array(MAX_TICKS), brake: new Uint8A
 // ---------- input ----------
 const pointers = new Set(), keys = new Set();
 let steerId = null, startX = 0, touchSteer = 0, keySteer = 0;
-let run, view, road, curves, fault, faultNo;
+let run, view, road, curves, fault, faultNo, carDay;
 const params = new URLSearchParams(location.search);
 const auto = params.has('auto'), all = params.has('all');   // ?all: one link for every car
 let state = 'drive', recording, setup;
@@ -135,6 +135,7 @@ function loadCar(index) {
   carName = 'broken';
   tried.length = 0;
   setLevel(0);
+  view.setLook(index);   // each car has its own paint and sky
 }
 
 function nextCar() {
@@ -186,6 +187,16 @@ function dayStars(changes) {
   return stars;
 }
 
+// Test links, and browsers that block storage, get 0, which shows nothing.
+function dayStreak() {
+  if (params.has('d') || all) return 0;
+  try {
+    const streak = nextStreak(localStorage.getItem('oc_streak'), Math.floor(Date.now() / 86400000));
+    localStorage.setItem('oc_streak', JSON.stringify(streak));
+    return streak.n;
+  } catch (err) { return 0; }
+}
+
 function finish() {
   const runInfo = played[played.length - 1];
   runInfo.stars = 0;
@@ -203,7 +214,7 @@ function finish() {
   if (part.right) {
     if (best === null) {
       log('solved');
-      solve = { stars: dayStars(tried.length), changes: tried.length, ticks: run.finishTick };
+      solve = { stars: dayStars(tried.length), changes: tried.length, ticks: run.finishTick, streak: dayStreak() };
     }
     solved.add(fault.id);
     runInfo.stars = solve.stars;
@@ -216,7 +227,9 @@ function finish() {
   ui.showResult({
     fault, part,
     ...result,
-    clip: { road, curves, fault, first, attempt: { setup, rec: recording }, text: part.right ? `Fixed ${starRow(result.stars)}` : 'Not fixed' },
+    streak: part.right ? solve.streak : 0,
+    carDay: part.right && !params.has('d') && !all ? carDay : null,   // null: no next-car line
+    clip: { road, curves, fault, first, attempt: { setup, rec: recording }, paint: '#' + LOOKS[(faultNo - 1) % LOOKS.length].paint.toString(16).padStart(6, '0'), text: part.right ? `Fixed ${starRow(result.stars)}` : 'Not fixed' },
     filename: `one-change-${faultNo}`,
     copyText: part.right ? resultLine(faultNo, solve.stars, run.finishTick, paceTicks, raced) : '',   // the result line is for a solve
     onTry: ask,
@@ -315,6 +328,7 @@ async function boot() {
   road = buildRoad();
   line = racingLine(road);
   const fix = params.get('fix');
+  carDay = Math.floor(Date.now() / 86400000);
   let index = faultIndex(Date.now(), params.get('d'));
   if (!FAULTS[index]) index = faultIndex(Date.now());
   if (all) index = Math.floor(Math.random() * FAULTS.length);

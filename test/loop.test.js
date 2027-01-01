@@ -6,7 +6,7 @@ import { buildRoad, createRun, driverSteer, stateHash, HZ } from '../src/sim.js'
 import { FAULTS, setupFor } from '../src/faults.js';
 import { makeCar, questionPose } from '../src/view.js';
 import { replay, ticksAt, clipDistances, topView, buildClip } from '../src/clip.js';
-import { workbenchLink, diffText, resultLine, rivalText, verdict, lockedStars, layoutLabels } from '../src/text.js';
+import { workbenchLink, diffText, resultLine, rivalText, verdict, lockedStars, layoutLabels, nextStreak, nextCarText } from '../src/text.js';
 
 const road = buildRoad();
 const curves = JSON.parse(readFileSync(new URL('../data/curves.json', import.meta.url)));
@@ -154,4 +154,22 @@ test('sound follows the picture: the sinking car scrapes, the fixed one does not
   assert.equal(good.scrape + good.squeal + good.early, 0, 'the healthy car makes no tire or floor noise with the robot driving');
   assert.ok(good.thump >= 6, `planks and ripples thump: ${good.thump}`);
   assert.ok(good.low > 100 && good.high < 400 && good.high > good.low + 40, `engine ${good.low.toFixed(0)} to ${good.high.toFixed(0)} Hz`);
+});
+
+test('streak: same day keeps, next day adds, a gap or a bad value starts at one', () => {
+  const at = (day, n) => JSON.stringify({ day, n });
+  assert.deepEqual(nextStreak(at(100, 3), 100), { day: 100, n: 3 });
+  assert.deepEqual(nextStreak(at(99, 3), 100), { day: 100, n: 4 });
+  for (const stored of [at(98, 3), at(101, 3), null, '', 'x', 'null', '5', '{}', at(99, 'a'), at(99, -2)])
+    assert.deepEqual(nextStreak(stored, 100), { day: 100, n: 1 }, String(stored));
+});
+
+test('next car timer: real time to the midnight UTC that ends the car\u2019s day', () => {
+  const left = ms => nextCarText(101 * 86400000 - ms, 100);
+  assert.equal(left(5 * 3600000 + 12 * 60000), 'Next car in 5 h 12 min');
+  assert.equal(left(3600000), 'Next car in 1 h');
+  assert.equal(left(3600000 - 60000), 'Next car in 59 min');
+  assert.equal(left(1), 'Next car in 1 min');
+  assert.equal(left(0), 'A new car is out');
+  assert.equal(left(-60000), 'A new car is out');
 });

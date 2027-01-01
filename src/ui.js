@@ -1,6 +1,6 @@
 // The HTML over the 3D view: part labels, result panel, offer, session screen.
 import { EMAIL_ENDPOINT, WORKBENCH_URL } from './config.js';
-import { workbenchLink, layoutLabels, starRow } from './text.js';
+import { workbenchLink, layoutLabels, starRow, nextCarText } from './text.js';
 import { mountClip } from './clip.js';
 import { log } from './log.js';
 
@@ -19,9 +19,10 @@ $('ui').addEventListener('click', e => {
   if (performance.now() - changedAt < 400) { e.preventDefault(); e.stopPropagation(); }
 }, true);
 
-let labels = [], stopClip = null, observer = null, offerClosed = false;
+let labels = [], stopClip = null, nextTimer = 0, observer = null, offerClosed = false;
 
 export function clear() {
+  clearInterval(nextTimer);
   if (stopClip) { stopClip(); stopClip = null; }
   if (observer) { observer.disconnect(); observer = null; }
   labels = [];
@@ -95,7 +96,7 @@ export function choose(id) {
 }
 
 // One screen, top to bottom: the verdict, the evidence (clip, and why it worked), share, the one main button, the quiet offer.
-export function showResult({ fault, part, head, stars, meta, rival, clip, filename, copyText, againLabel, onTry, onAgain, onNext, onSession }) {
+export function showResult({ fault, part, head, stars, meta, rival, streak, carDay, clip, filename, copyText, againLabel, onTry, onAgain, onNext, onSession }) {
   clear();
   const panel = $('panel');
   $('result').hidden = false;
@@ -112,6 +113,12 @@ export function showResult({ fault, part, head, stars, meta, rival, clip, filena
   const pills = el('div', panel, '', 'pills');
   el('p', pills, meta);
   if (rival) el('p', pills, rival);
+  if (carDay != null) {
+    const next = el('p', panel, '', 'small next');
+    const tick = () => { next.textContent = (streak >= 2 ? `${streak} days in a row · ` : '') + nextCarText(Date.now(), carDay); };
+    tick();
+    nextTimer = setInterval(tick, 15000);
+  }
   el('p', panel, part.after, 'after');
   const mid = el('div', panel, '', 'mid'), clipBox = el('div', mid, '', 'clip');
   if (part.right) {

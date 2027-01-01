@@ -22,6 +22,20 @@ export const starRow = stars => '★★★'.slice(0, stars) + '☆☆☆'.slice(
 const PICKS = ['First pick', 'Second pick', 'Third pick'];
 // The day's stars are set by the first solve. `stored` comes from storage, so it is a string or null.
 export const lockedStars = (stored, changes) => [1, 2, 3].includes(Number(stored)) ? Number(stored) : 4 - changes;
+// Days in a row with a solve. `stored` is the oc_streak string from storage, or null.
+export function nextStreak(stored, today) {
+  let s = null;
+  try { s = JSON.parse(stored); } catch (err) {}
+  const n = s && Number.isInteger(s.n) && s.n > 0 ? s.n : 0;
+  return { day: today, n: n && s.day === today ? n : n && s.day === today - 1 ? n + 1 : 1 };
+}
+// Time to the midnight UTC that ends carDay, the day of the car on screen, so it never starts over.
+export function nextCarText(now, carDay) {
+  const min = Math.ceil(((carDay + 1) * 86400000 - now) / 60000);
+  if (min <= 0) return 'A new car is out';
+  const h = Math.floor(min / 60), m = min % 60;
+  return 'Next car in ' + [h && h + ' h', (m || !h) && m + ' min'].filter(Boolean).join(' ');
+}
 // The result screen: headline, stars (0 shows none), the line under them and the rival line.
 // prevBest is the quickest earlier run of the fixed car, or null. `stars` is what the first solve earned.
 export function verdict({ right, changes, ticks, prevBest, rivalTicks, level = 0, stars = 4 - changes }) {

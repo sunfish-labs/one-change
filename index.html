@@ -64,6 +64,7 @@ body:not(.driving) #mute { display: none; }
 .pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; font-size: 13px; }
 .pills p { background: rgba(255,255,255,.08); border-radius: 12px; padding: 3px 10px; }
 .after { font-size: 15px; }
+#panel:has(> .next) { --clip: clamp(150px, calc(100vh - 492px), 300px); --clip: clamp(150px, calc(100dvh - 492px), 300px); }   /* the clip gives up the room the next-car line takes */
 @media (max-height: 600px) { #panel { gap: 5px; } #panel h1 { font-size: 32px; } .stars { font-size: 28px; } }   /* short in-app browsers */
 #panel > .mid { flex: 1 0 auto; display: flex; justify-content: center; align-items: center; gap: 14px; }
 .clip { flex: none; height: var(--clip); width: calc(var(--clip) * 9 / 16); }
