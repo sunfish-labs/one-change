@@ -20,7 +20,7 @@ export const FAULTS = [
         after: 'Straight over the bumps. The wheels stopped steering themselves.' },
       { id: 'frontSprings', label: 'Front springs', action: 'Softer', mesh: 'frontSprings', anim: 'thin', right: false,
         change: { kF: 16000 },
-        after: 'Worse. Softer springs let the wheels move further, and every bit of movement steers them.' },
+        after: 'Worse. Softer springs let the wheels move farther, and every bit of movement steers them.' },
       { id: 'toe', label: 'Front wheels', action: 'Point them in', mesh: 'frontWheels', anim: 'toeIn', right: false,
         change: { staticToeF: 1.2 },
         after: 'Still darts, because every bump still steers the wheels. And now the tires scrub sideways all the time, so it is slower.' }
@@ -51,7 +51,7 @@ export const FAULTS = [
   },
   {
     id: 'rearbar',
-    question: 'The back snapped round in the bend. What would you change?',
+    question: 'The back snapped around in the bend. What would you change?',
     setup: { arbR: 60000 },
     clipStart: 6.0,
     parts: [
