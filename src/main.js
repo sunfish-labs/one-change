@@ -6,10 +6,19 @@ import { createView } from './view.js';
 import * as ui from './ui.js';
 import { lockedStars, resultLine, rivalText, starRow, verdict } from './text.js';
 import { log, events, checkReturn } from './log.js';
+import { createSound } from './sound.js';
+import { SOUND } from './config.js';
 
 const $ = id => document.getElementById(id);
 const pad = $('pad'), MAX_TICKS = 45 * HZ;   // the sim ends a run at 45 s
 const stats = window.__stats = { fps: 0, minFps: 0, drawCalls: 0, firstFrameMs: 0, firstSteerMs: 0, capped: false };
+
+const sound = createSound();
+// Sound may only start from a touch or a key, and on iOS sometimes only when the finger lifts.
+// On an iPhone a drag does not count: only a plain tap starts it (checked in the simulator).
+if (SOUND) for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(type, sound.unlock, true);
+$('mute').hidden = !SOUND;
+$('mute').onclick = () => $('mute').classList.toggle('muted', !sound.toggle());
 
 const newRecording = () => ({ steer: new Int8Array(MAX_TICKS), brake: new Uint8Array(MAX_TICKS), n: 0 });
 
@@ -86,7 +95,7 @@ function tick() {
     log('first_steer', `${((stats.firstSteerMs - stats.firstFrameMs) / 1000).toFixed(1)} s after first frame`);
   }
   const runInfo = played[played.length - 1];
-  if (steer && runInfo.steerAt === undefined) runInfo.steerAt = run.tick / HZ;
+  if (steer && runInfo.steerAt === undefined) { runInfo.steerAt = run.tick / HZ; ui.tipGo(); }
   recording.steer[recording.n] = steer;
   recording.brake[recording.n] = brake ? 1 : 0;
   recording.n++;
@@ -98,6 +107,7 @@ function tick() {
 // ---------- screens ----------
 function enter(next) {
   state = next;
+  if (next !== 'drive') sound.quiet();   // no frame will turn the engine down once driving stops
   releaseAll();
   ui.changed();
   document.body.classList.toggle('driving', next === 'drive');
@@ -132,6 +142,11 @@ function drive(runSetup) {
   rival = newRival();
   played.push({ fault: fault.id, car: part ? part.id : carName, resets: 0 });
   ui.clear();
+  // What this drive is for, said once over the road. The car is already rolling: there is no page to get past.
+  const steerHint = matchMedia('(pointer: coarse)').matches ? 'Drag to steer.' : 'Arrow keys steer.';
+  if (!first) ui.tip('This car is broken.', `${steerHint} Then fix one part.`, true);
+  else if (state === 'change') ui.tip(`${part.label}: changed.`, 'Beat your ghost and the yellow car.');
+  else ui.tip(`Rival ${level + 1} of ${RIVALS.length}`, level ? 'A faster yellow car.' : 'The yellow car.');
   view.reset();
   acc = 0; resets = 0;
   enter('drive');
@@ -141,6 +156,7 @@ function ask() {
   enter('question');
   ui.showQuestion(fault, tried, chosen => {
     part = chosen;
+    sound.play('pick');
     tried.push(part.id);
     log('change_made', tried.length);
     ui.choose(part.id);
@@ -184,6 +200,7 @@ function finish() {
     if (best === null || run.finishTick < best) best = run.finishTick;
   }
   const result = verdict({ right: part.right, changes: tried.length, ticks: run.finishTick, prevBest, rivalTicks: paceTicks, level: raced, stars: solve ? solve.stars : undefined });
+  if (result.head !== 'No faster') sound.play(part.right ? 'fixed' : 'notFixed', result.stars);
   const unlocked = part.right && run.finishTick < paceTicks && raced < RIVALS.length - 1;
   if (unlocked) { setLevel(raced + 1); log('rival_up', level + 1); }
   ui.showResult({
@@ -203,12 +220,14 @@ function finish() {
 // For the person watching a play test.
 function openSession() {
   sessionOpen = true;
+  sound.quiet();
   releaseAll();
   const info = () => [
     ...(all ? [`all cars · ${[...new Set(played.map(p => p.fault))].join(', ')}`] : []),
     ...events.map(e => `${(e.t / 1000).toFixed(1).padStart(6)}  ${e.name}${e.detail === undefined ? '' : ' ' + e.detail}`),
     '',
     `fps ${stats.fps}${stats.capped ? ' capped at 30 (Low Power Mode?)' : ''} · lowest ${stats.minFps} · draw calls ${stats.drawCalls}`,
+    `sound ${SOUND ? sound.status() : 'off in this build'}`,
     `fault ${fault.id} · tried ${tried.join(', ') || '-'}`,
     ...played.map((p, i) => `run ${i + 1}: ${p.fault} ${p.car} · ${p.time === undefined ? 'unfinished' : p.time.toFixed(2) + ' s'} · put back ${p.resets}× · first steer ${p.steerAt === undefined ? 'none' : p.steerAt.toFixed(1) + ' s'}${p.time === undefined ? '' : ` · ${p.stars} stars · ${p.rival}`}`)
   ];
@@ -235,6 +254,7 @@ function frame(now) {
     const n = Math.floor(acc * HZ);
     acc -= n / HZ;
     for (let i = 0; i < n && !run.finished; i++) tick();
+    sound.drive(run, dt);
     if (run.resets !== resets) { resets = run.resets; view.reset(true); }   // the car was put back on the road: snap the camera
     const runInfo = played[played.length - 1];
     runInfo.resets = run.resets;

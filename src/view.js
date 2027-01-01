@@ -3,6 +3,7 @@
 // Every shape and texture is made here at load: nothing is downloaded, and the car is an original design.
 import * as THREE from '../vendor/three.module.min.js';
 import { CAR, PLANKS, RIPPLES } from './sim.js';
+import { grinding, slipping as slips } from './sound.js';   // one rule for the picture and the sound
 
 const R = 0.30;                 // wheel radius, m
 const ARM = 0.57;               // suspension arm length, tub to wheel, m
@@ -740,17 +741,15 @@ export function createView(canvas, road, line) {
   // Sparks from under the floor while the car rides its bump stops. run.stops is the sim's own count of ticks
   // spent there, so a ride height or damper change moves this with the physics. One landing does not light it:
   // with 20 wobbly drivers the pile-up peaks at 9 ticks on every fixed car, 13 on car 1's wrong parts, 33 to 52
-  // on the sinking car and its two wrong parts. GRIND sits between.
-  const SPARKS = 72, GRIND = 16, sparks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
+  // on the sinking car and its two wrong parts. GRIND (sound.js) sits between.
+  const SPARKS = 72, sparks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({ color: 0xffb84a, map: softDot(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), SPARKS);
   sparks.frustumCulled = false;
   const spark = Array.from({ length: SPARKS }, () => ({ age: 9, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, cx: 0, cz: 0 }));
-  let nextPuff = 0, sincePuff = 0, nextSkid = 0, nextSpark = 0, lastStops = 0, grind = 0;
+  let nextPuff = 0, sincePuff = 0, nextSkid = 0, nextSpark = 0;
+  const stopMem = { stops: 0, grind: 0 };
   function fly(run, dt) {
-    const hit = run ? Math.max(0, run.stops - lastStops) : 0;
-    if (run) lastStops = run.stops;
-    grind = grind * Math.exp(-dt / 0.2) + hit;
-    if (hit && grind > GRIND) for (let k = 0; k < 4; k++) {
+    if (run && grinding(stopMem, run, dt)) for (let k = 0; k < 4; k++) {
       const p = spark[nextSpark], f = -1.1 + Math.random() * 1.5, l = (Math.random() - 0.5) * 0.9, keep = 0.55 + Math.random() * 0.3, out = (Math.random() - 0.5) * 6;
       nextSpark = (nextSpark + 1) % SPARKS; p.age = 0; p.y = 0.06;
       p.x = run.X + f * run.hx - l * run.hy; p.z = -(run.Y + f * run.hy + l * run.hx);
@@ -773,7 +772,7 @@ export function createView(canvas, road, line) {
     fly(run, dt);
     sincePuff += dt;
     const anyOff = run && (run.off[0] || run.off[1] || run.off[2] || run.off[3]);
-    const sliding = run && run.vx > 3 && (Math.abs(run.vy) / Math.max(run.vx, 4) > 0.18 || anyOff);
+    const sliding = run && (slips(run) || (run.vx > 3 && anyOff));
     if (sliding && sincePuff > 0.03) {
       sincePuff = 0;
       for (const side of [-1, 1]) {
@@ -790,7 +789,7 @@ export function createView(canvas, road, line) {
       puffs.setMatrixAt(i, pm.compose(pv.set(p.x, 0.25 + 1.1 * p.age, p.z), camera.quaternion, ps.set(size, size, 1)));
     });
     puffs.instanceMatrix.needsUpdate = true;
-    const slipping = run && run.vx > 3 && Math.abs(run.vy) / Math.max(run.vx, 4) > 0.18;
+    const slipping = run && slips(run);
     for (let i = 0; i < 4; i++) {
       const off = run && run.off[i] ? 1 : 0;
       if (!run || run.vx <= 3 || !(off || slipping)) { lastAt[i] = null; continue; }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.min.js';
-import { buildRoad, createRun, driverSteer, stateHash } from '../src/sim.js';
+import { buildRoad, createRun, driverSteer, stateHash, HZ } from '../src/sim.js';
 import { FAULTS, setupFor } from '../src/faults.js';
 import { makeCar, questionPose } from '../src/view.js';
 import { replay, ticksAt, clipDistances, topView, buildClip } from '../src/clip.js';
@@ -131,4 +131,27 @@ test('the clip shows tire marks and sparks on the broken car and not on the fixe
   assert.ok(spun.marks.every(([, s0, d0, s1, d1]) => Math.hypot(s1 - s0, d1 - d0) < 4), 'no mark jumps across a put-back');
   const [sank, rode] = halves('rebound', 'dampers');
   assert.ok(sparking(sank) && !sparking(rode));
+});
+
+test('sound follows the picture: the sinking car scrapes, the fixed one does not, and a straight healthy car is quiet', async () => {
+  const { levels } = await import('../src/sound.js');
+  const fault = FAULTS[1];
+  const hear = setup => {
+    const run = createRun(road, curves, setup), mem = { stops: 0, grind: 0, high: false }, heard = { scrape: 0, thump: 0, squeal: 0, early: 0 };
+    let low = Infinity, high = 0;
+    while (!run.finished) {
+      for (let i = 0; i < 4 && !run.finished; i++) run.step(driverSteer(road, run), false);   // 60 frames a second
+      const l = levels(run, mem, 1 / 60);
+      heard.scrape += l.scrape; heard.thump += l.thump ? 1 : 0; heard.squeal += l.squeal > 0 ? 1 : 0;
+      if (run.tick < 2 * HZ) heard.early += l.squeal + l.rumble + l.scrape;
+      low = Math.min(low, l.engine); high = Math.max(high, l.engine);
+    }
+    return { ...heard, low, high };
+  };
+  const broken = hear(setupFor(fault, null)), fixed = hear(setupFor(fault, 'dampers')), good = hear({});
+  assert.ok(broken.scrape > 20, `broken car scraped on ${broken.scrape} frames`);
+  assert.equal(fixed.scrape, 0);
+  assert.equal(good.scrape + good.squeal + good.early, 0, 'the healthy car makes no tire or floor noise with the robot driving');
+  assert.ok(good.thump >= 6, `planks and ripples thump: ${good.thump}`);
+  assert.ok(good.low > 100 && good.high < 400 && good.high > good.low + 40, `engine ${good.low.toFixed(0)} to ${good.high.toFixed(0)} Hz`);
 });

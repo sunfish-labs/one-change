@@ -24,6 +24,15 @@ button { color: #fff; background: #333a41; border: 1px solid #778; border-radius
 #lines { position: absolute; width: 100%; height: 100%; }
 #lines line { stroke: #ff8a00; stroke-width: 2; }
 .label { position: absolute; top: 0; left: 0; max-width: 72%; text-align: left; background: rgba(20,20,20,.92); border-color: #ff8a00; border-radius: 12px; box-shadow: 0 3px 0 #a85400; transition: opacity .25s; }
+#tip { position: absolute; top: calc(54px + env(safe-area-inset-top)); left: 16px; right: 16px; margin: 0; text-align: center; font-size: 21px; line-height: 1.2; font-weight: 900; font-style: italic; letter-spacing: -0.5px; text-shadow: 0 1px 3px #000, 0 0 12px rgba(0,0,0,.5); animation: tip 6s forwards; }
+#tip.hold { animation: none; }
+#tip span { display: block; margin-top: 4px; font-size: 16px; font-weight: 700; font-style: normal; letter-spacing: 0; }
+@keyframes tip { 0%, 90% { opacity: 1; } 100% { opacity: 0; } }
+#mute { position: absolute; top: calc(4px + env(safe-area-inset-top)); right: 6px; width: 44px; min-height: 44px; padding: 0; background: none; border: 0; opacity: .85; }
+#mute path:not([fill]) { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
+#mute svg { filter: drop-shadow(0 1px 2px #000); }
+#mute.muted .on, #mute:not(.muted) .off { display: none; }
+body:not(.driving) #mute { display: none; }
 .label b, .label span { display: block; }
 .label.nudge { animation: nudge .5s; }
 @keyframes nudge { 35% { background: #ff8a00; color: #111; } }
@@ -92,6 +101,8 @@ button { color: #fff; background: #333a41; border: 1px solid #778; border-radius
   <svg id="lines" aria-hidden="true"></svg>
   <div id="labels"></div>
   <p id="q" role="status" hidden></p>
+  <p id="tip" role="status" hidden></p>
+  <button id="mute" aria-label="Sound on or off"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="#fff"/><path class="on" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="off" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button>
   <div id="result" hidden><div id="panel"></div><button id="corner" aria-label="Session log"></button></div>
   <div id="session" hidden><pre id="log"></pre><button id="close">Close</button></div>
 </div>

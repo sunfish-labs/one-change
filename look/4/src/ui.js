@@ -1,0 +1,175 @@
+// The HTML over the 3D view: part labels, result panel, offer, session screen.
+import { EMAIL_ENDPOINT, WORKBENCH_URL } from './config.js';
+import { workbenchLink, layoutLabels, starRow } from './text.js';
+import { mountClip } from './clip.js';
+import { log } from './log.js';
+
+const $ = id => document.getElementById(id);
+const el = (tag, parent, text = '', cls = '') => {
+  const n = document.createElement(tag);
+  n.textContent = text; n.className = cls;
+  parent.appendChild(n);
+  return n;
+};
+
+// A steering or brake finger can land on a button that has just appeared.
+let changedAt = 0;
+export function changed() { changedAt = performance.now(); }
+$('ui').addEventListener('click', e => {
+  if (performance.now() - changedAt < 400) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+
+let labels = [], stopClip = null, observer = null, offerClosed = false;
+
+export function clear() {
+  if (stopClip) { stopClip(); stopClip = null; }
+  if (observer) { observer.disconnect(); observer = null; }
+  labels = [];
+  for (const id of ['labels', 'lines', 'panel']) $(id).textContent = '';
+  for (const id of ['q', 'tip', 'result']) $(id).hidden = true;
+}
+
+export function message(text) { $('q').textContent = text; $('q').hidden = false; }
+
+// Two short lines over the road at the start of a drive. They fade on their own: nothing to tap, nothing to wait for.
+// `hold` keeps them up until tipGo(): the first drive's lines wait for the player's first steer.
+export const tipGo = () => $('tip').classList.remove('hold');
+export function tip(head, sub, hold = false) {
+  const box = $('tip');
+  box.classList.toggle('hold', hold);
+  box.textContent = head;
+  el('span', box, sub);
+  box.hidden = false;   // it was hidden by clear(), so showing it starts the fade from the top
+}
+
+export function showQuestion(fault, tried, onPick) {
+  clear();
+  message(fault.question);
+  labels = fault.parts.map(part => {
+    const button = el('button', $('labels'), '', 'label');
+    el('b', button, part.label);
+    el('span', button, part.action);
+    button.disabled = tried.includes(part.id);
+    button.onclick = () => onPick(part);
+    const line = $('lines').appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'line'));
+    return { part, button, line };
+  });
+}
+
+// A tap on the car or the ground chooses nothing: flash the labels of the parts under the thumb (all of them if none), so the player taps a label.
+export function nudge(meshes) {
+  for (const l of labels) if (!l.button.disabled && (!meshes.length || meshes.includes(l.part.mesh))) {
+    l.button.classList.remove('nudge');
+    void l.button.offsetWidth;   // restart the animation
+    l.button.classList.add('nudge');
+  }
+}
+
+export function placeLabels(point) {
+  const items = labels.map(l => ({ ...point(l.part.mesh), w: l.button.offsetWidth, h: l.button.offsetHeight }));
+  const places = layoutLabels(items, window.innerWidth, $('q').getBoundingClientRect().bottom + 8, window.innerHeight - 16);
+  labels.forEach((l, i) => {
+    const { left, top, h } = places[i], to = items[i];
+    l.button.style.transform = `translate(${left}px, ${top}px)`;
+    const x = Math.max(left + 12, Math.min(left + to.w - 12, to.x)), y = to.y < top ? top : top + h;
+    for (const [k, v] of [['x1', x], ['y1', y], ['x2', to.x], ['y2', to.y]]) l.line.setAttribute(k, v);
+  });
+}
+
+export function choose(id) {
+  for (const l of labels) {
+    l.button.disabled = true;
+    if (l.part.id !== id) { l.button.classList.add('faded'); l.line.classList.add('faded'); }
+    else l.button.classList.add('chosen');
+  }
+}
+
+// One screen, top to bottom: the verdict, the evidence (clip, and why it worked), share, the one main button, the quiet offer.
+export function showResult({ fault, part, head, stars, meta, rival, clip, filename, copyText, againLabel, onTry, onAgain, onNext, onSession }) {
+  clear();
+  const panel = $('panel');
+  $('result').hidden = false;
+  panel.scrollTop = 0;
+  $('corner').onclick = onSession;
+  // The verdict leads. A practised second run is seconds faster whatever was changed, so no time gain over the broken car is shown.
+  el('h1', panel, head, head === 'Not fixed' ? 'no' : head === 'No faster' ? 'flat' : '');
+  if (stars) {
+    const row = el('p', panel, '', 'stars');
+    [...starRow(stars)].forEach((c, i) => { el('span', row, c, c === '☆' ? 'off' : '').style.animationDelay = i * 120 + 'ms'; });
+    row.setAttribute('role', 'img');
+    row.setAttribute('aria-label', `${stars} of 3 stars`);
+  }
+  const pills = el('div', panel, '', 'pills');
+  el('p', pills, meta);
+  if (rival) el('p', pills, rival);
+  el('p', panel, part.after, 'after');
+  const mid = el('div', panel, '', 'mid'), clipBox = el('div', mid, '', 'clip');
+  if (part.right) {
+    const side = el('div', mid, '', 'side');
+    for (const line of [...fault.why, fault.exaggerated]) el('p', side, line);
+  }
+  stopClip = mountClip(clipBox, clip, { filename, copyText, actions: el('div', panel, '', 'row'), onShared: how => log('shared', how) });
+  const go = el('div', panel, '', 'go');
+  const main = el('button', go, part.right ? againLabel : 'Try another part', onNext ? 'big main alt' : 'big main');
+  main.onclick = part.right ? onAgain : onTry;
+  if (onNext) el('button', go, 'Next car', 'big').onclick = onNext;
+  if (part.right) offer(panel, fault.id);
+}
+
+function offer(panel, faultId) {
+  if (offerClosed || !(EMAIL_ENDPOINT || WORKBENCH_URL)) return;
+  const box = el('div', panel, '', 'offer');
+  const close = el('button', box, '×', 'close');
+  close.setAttribute('aria-label', 'Dismiss');
+  close.onclick = () => { offerClosed = true; box.remove(); };
+  if (EMAIL_ENDPOINT) emailChoice(el('div', box, '', 'email'), faultId);
+  if (WORKBENCH_URL) {
+    const a = el('a', box, 'See the real suspension behind this');
+    a.href = workbenchLink(WORKBENCH_URL, faultId);
+    a.target = '_blank'; a.rel = 'noopener';
+    a.onclick = () => log('offer_clicked', 'workbench');
+  }
+  if (window.IntersectionObserver) {
+    observer = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) log('offer_seen');
+    }, { root: panel, threshold: 0.5 });
+    observer.observe(box);
+  }
+}
+
+function emailChoice(box, faultId) {
+  el('button', box, 'Get tomorrow’s car', 'quiet').onclick = () => {
+    log('offer_clicked', 'email');
+    box.textContent = '';
+    box.classList.add('open');
+    const form = el('form', box), input = el('input', form);
+    input.type = 'email'; input.autocomplete = 'email'; input.inputMode = 'email'; input.required = true;
+    input.setAttribute('aria-label', 'Email');
+    input.placeholder = 'Email';
+    const send = el('button', form, 'Send', 'quiet');
+    el('p', box, 'This is the only thing the game ever asks for.', 'small');
+    const status = el('p', box, '', 'small');
+    status.setAttribute('role', 'status');
+    form.onsubmit = async e => {
+      e.preventDefault();
+      send.disabled = true;
+      try {
+        // A plain form post: no custom headers, so the browser sends it cross-site without asking the server first.
+        const res = await fetch(EMAIL_ENDPOINT, { method: 'POST', body: new URLSearchParams({ 'form-name': 'one-change', email: input.value, utm_source: 'onechange', fault: faultId }) });
+        if (!res.ok) throw new Error(res.status);
+        log('email_joined');
+        box.textContent = 'Done. See you tomorrow.';
+      } catch (err) {
+        status.textContent = 'That did not send. Try again?';
+        send.disabled = false;
+      }
+    };
+    input.focus();
+  };
+}
+
+export function showSession(text, onClose) {
+  $('session').hidden = false;
+  $('log').textContent = text;
+  $('close').onclick = () => { $('session').hidden = true; onClose(); };
+}

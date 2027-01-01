@@ -26,10 +26,21 @@ export function clear() {
   if (observer) { observer.disconnect(); observer = null; }
   labels = [];
   for (const id of ['labels', 'lines', 'panel']) $(id).textContent = '';
-  for (const id of ['q', 'result']) $(id).hidden = true;
+  for (const id of ['q', 'tip', 'result']) $(id).hidden = true;
 }
 
 export function message(text) { $('q').textContent = text; $('q').hidden = false; }
+
+// Two short lines over the road at the start of a drive. They fade on their own: nothing to tap, nothing to wait for.
+// `hold` keeps them up until tipGo(): the first drive's lines wait for the player's first steer.
+export const tipGo = () => $('tip').classList.remove('hold');
+export function tip(head, sub, hold = false) {
+  const box = $('tip');
+  box.classList.toggle('hold', hold);
+  box.textContent = head;
+  el('span', box, sub);
+  box.hidden = false;   // it was hidden by clear(), so showing it starts the fade from the top
+}
 
 export function showQuestion(fault, tried, onPick) {
   clear();
