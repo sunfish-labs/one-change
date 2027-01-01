@@ -1,5 +1,6 @@
 // Pure helpers: player-facing strings, the outbound link, label layout. No DOM, so node can test them.
 import { HZ } from './sim.js';
+import { RIVALS } from './faults.js';
 
 const gap = (firstTicks, ticks) => {
   const d = (firstTicks - ticks) / HZ;
@@ -9,26 +10,33 @@ export function diffText(firstTicks, ticks) {
   const { s, word } = gap(firstTicks, ticks);
   return s === '0.00' ? 'Same time' : `${s} s ${word}`;
 }
-const rivalGap = (ticks, rivalTicks) => {
-  const { s, word } = gap(rivalTicks, ticks);
-  return s === '0.00' ? 'Level with the rival' : word === 'faster' ? `Beat the rival by ${s} s` : `Rival ahead by ${s} s`;
-};
+// level is 0, 1 or 2: which rival was raced.
+export function rivalText(ticks, rivalTicks, level = 0) {
+  const name = `rival ${level + 1} of ${RIVALS.length}`;
+  if (ticks === rivalTicks) return `Level with ${name}`;
+  // a win by one tick must read as a win, because it unlocks the next rival
+  const s = Math.max(0.01, Math.abs(rivalTicks - ticks) / HZ).toFixed(2);
+  return ticks < rivalTicks ? `Beat ${name} by ${s} s` : `R${name.slice(1)} ahead by ${s} s`;
+}
 export const starRow = stars => '★★★'.slice(0, stars) + '☆☆☆'.slice(stars);
 const PICKS = ['First pick', 'Second pick', 'Third pick'];
 // The day's stars are set by the first solve. `stored` comes from storage, so it is a string or null.
 export const lockedStars = (stored, changes) => [1, 2, 3].includes(Number(stored)) ? Number(stored) : 4 - changes;
 // The result screen: headline, stars (0 shows none), the line under them and the rival line.
 // prevBest is the quickest earlier run of the fixed car, or null. `stars` is what the first solve earned.
-export function verdict({ right, changes, ticks, prevBest, rivalTicks, stars = 4 - changes }) {
+export function verdict({ right, changes, ticks, prevBest, rivalTicks, level = 0, stars = 4 - changes }) {
   if (!right) return { head: 'Not fixed', stars: 0, meta: `Change ${changes} of 3`, rival: '' };
-  const rival = rivalGap(ticks, rivalTicks);
+  let rival = rivalText(ticks, rivalTicks, level);
+  if (rival.startsWith('Beat')) rival += level < RIVALS.length - 1 ? ' · a faster one is next' : ' · that was the fastest';
   if (prevBest == null) return { head: 'Fixed', stars, meta: PICKS[3 - stars], rival };   // the pick word follows the day's locked stars
   const d = diffText(prevBest, ticks);
-  return { head: ticks < prevBest ? 'New best' : 'No faster', stars, meta: `${(ticks / HZ).toFixed(2)} s · ${d === 'Same time' ? 'same time as' : d + ' than'} your best`, rival };
+  // on a repeat run, beating the rival is the news, whether or not it was the player's quickest
+  const head = ticks < rivalTicks ? `Rival ${level + 1} beaten` : ticks < prevBest ? 'New best' : 'No faster';
+  return { head, stars, meta: `${(ticks / HZ).toFixed(2)} s · ${d === 'Same time' ? 'same time as' : d + ' than'} your best`, rival };
 }
 // ticks is the run on screen, so the line agrees with the clip beside it. Never names the part.
-export function resultLine(n, stars, ticks, rivalTicks) {
-  const beat = rivalGap(ticks, rivalTicks);
+export function resultLine(n, stars, ticks, rivalTicks, level = 0) {
+  const beat = rivalText(ticks, rivalTicks, level);
   return `ONE CHANGE #${n} 🔧 ${starRow(stars)} · ${PICKS[3 - stars].toLowerCase()}${beat.startsWith('Beat') ? ' · b' + beat.slice(1) : ''}`;
 }
 export function workbenchLink(base, faultId) {

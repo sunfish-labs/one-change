@@ -72,16 +72,16 @@ function drawTop(ctx, road, v, at, cx) {
   // keep a car that has run wide inside its half: past 3 m the road slides instead
   const view = topView(road, at, cx + (d - Math.max(-3, Math.min(3, d))) * k, cy, k);
   const lo = at - 9, hi = at + 18;
-  strip(ctx, view, lo, hi, -H2, H2, '#4a4a4a');
+  strip(ctx, view, lo, hi, -H2, H2, '#3f444c');
   strip(ctx, view, lo, hi, H2 - 0.22, H2 - 0.08, '#eee');
   strip(ctx, view, lo, hi, -H2 + 0.08, -H2 + 0.22, '#eee');
   for (let p = Math.floor(lo / 9) * 9; p < hi; p += 9) strip(ctx, view, p, p + 3, -0.06, 0.06, '#eee');
   for (let p = RIPPLES.s0 + RIPPLES.wave / 2; p < RIPPLES.s1; p += RIPPLES.wave)
-    if (p > lo && p < hi) strip(ctx, view, p - 0.6, p + 0.6, -H2, H2, '#999');
+    if (p > lo && p < hi) strip(ctx, view, p - 0.6, p + 0.6, -H2, H2, '#aeb4bc');
   PLANKS.rows.forEach((s0, n) => {
     if (s0 > hi || s0 + PLANKS.len < lo) return;
     for (let col = Math.floor(-H2 / PLANKS.width); col * PLANKS.width < H2; col++)
-      if ((col + n) % 2 === 0) strip(ctx, view, s0, s0 + PLANKS.len, col * PLANKS.width, (col + 1) * PLANKS.width, '#bdbdbd');
+      if ((col + n) % 2 === 0) strip(ctx, view, s0, s0 + PLANKS.len, col * PLANKS.width, (col + 1) * PLANKS.width, '#e2c48a');
   });
   for (let p = Math.ceil(lo / 20) * 20; p < hi; p += 20) for (const side of [H2 + 0.6, -H2 - 0.6]) {
     const [x, y] = view.xy(p, side); box(ctx, x, y, 9, 9, '#d8d8d8');
@@ -91,11 +91,11 @@ function drawTop(ctx, road, v, at, cx) {
   const psi = Math.atan2(view.tx * v(3) - view.ty * v(2), view.tx * v(2) + view.ty * v(3));
   ctx.save();
   ctx.translate(x, y); ctx.rotate(-psi);                    // car frame: up is forward, left is left
-  box(ctx, 0, (b - a) / 2 + 6, 0.48 * k, a + b + 12, '#aaa');
-  box(ctx, 0, -a - 0.2 * k, 0.26 * k, 0.9 * k, '#aaa');
-  box(ctx, 0, -a - 0.7 * k, 1.5 * k, 0.35 * k, '#aaa');
-  box(ctx, 0, b + 0.45 * k, 1.1 * k, 0.4 * k, '#aaa');
-  box(ctx, 0, 0.25 * k, 0.36 * k, 0.6 * k, '#666');
+  box(ctx, 0, (b - a) / 2 + 6, 0.48 * k, a + b + 12, '#2b62e3');
+  box(ctx, 0, -a - 0.2 * k, 0.26 * k, 0.9 * k, '#2b62e3');
+  box(ctx, 0, -a - 0.7 * k, 1.5 * k, 0.35 * k, '#2b62e3');
+  box(ctx, 0, b + 0.45 * k, 1.1 * k, 0.4 * k, '#2b62e3');
+  box(ctx, 0, 0.25 * k, 0.36 * k, 0.6 * k, '#1c3f99');
   [[-ht, -a], [ht, -a], [-ht, b], [ht, b]].forEach(([wx, wy], i) => {
     ctx.save();
     ctx.translate(wx, wy); ctx.rotate(-v(4 + i));
@@ -119,8 +119,8 @@ function drawRear(ctx, v, cx) {
   ctx.save();
   ctx.translate(cx, ride - z * up);
   ctx.rotate(Math.atan(4 * roll));
-  box(ctx, 0, 0, 0.62 * k, 0.32 * k, '#aaa');
-  box(ctx, 0, -0.26 * k, 0.34 * k, 0.2 * k, '#666');
+  box(ctx, 0, 0, 0.62 * k, 0.32 * k, '#2b62e3');
+  box(ctx, 0, -0.26 * k, 0.34 * k, 0.2 * k, '#1c3f99');
   ctx.restore();
   ctx.strokeStyle = '#ff8a00'; ctx.lineWidth = 3; ctx.setLineDash([12, 10]);
   ctx.beginPath(); ctx.moveTo(cx - 170, ride); ctx.lineTo(cx + 170, ride); ctx.stroke();
@@ -128,20 +128,20 @@ function drawRear(ctx, v, cx) {
 }
 
 export function drawFrame(ctx, clip, f) {
-  ctx.fillStyle = '#1b1b1b'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#58a84a'; ctx.fillRect(0, 0, W, H);   // grass
   clip.halves.forEach((half, side) => {
     const base = half.ticks[f] * F, v = i => half.data[base + i], cx = 180 + 360 * side;
     ctx.save();
     ctx.beginPath(); ctx.rect(360 * side, 0, 360, 1150); ctx.clip();
     drawTop(ctx, clip.road, v, clip.distances[f], cx);
-    ctx.fillStyle = '#222'; ctx.fillRect(360 * side, 870, 360, 280);
+    ctx.fillStyle = '#1d2530'; ctx.fillRect(360 * side, 870, 360, 280);
     drawRear(ctx, v, cx);
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.font = 'bold 60px sans-serif'; ctx.fillText(side ? 'AFTER' : 'BEFORE', cx, 40);
     ctx.restore();
   });
   ctx.fillStyle = '#fff'; ctx.fillRect(357, 0, 6, 1150);
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 1150, W, 130);
+  ctx.fillStyle = '#101824'; ctx.fillRect(0, 1150, W, 130);
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = 'bold 68px sans-serif'; ctx.fillText(clip.text, 360, 1198);
   ctx.save();

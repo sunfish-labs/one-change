@@ -6,7 +6,7 @@ import { buildRoad, createRun, driverSteer, stateHash } from '../src/sim.js';
 import { FAULTS, setupFor } from '../src/faults.js';
 import { makeCar, questionPose } from '../src/view.js';
 import { replay, ticksAt, clipDistances, topView, buildClip } from '../src/clip.js';
-import { workbenchLink, diffText, resultLine, verdict, lockedStars, layoutLabels } from '../src/text.js';
+import { workbenchLink, diffText, resultLine, rivalText, verdict, lockedStars, layoutLabels } from '../src/text.js';
 
 const road = buildRoad();
 const curves = JSON.parse(readFileSync(new URL('../data/curves.json', import.meta.url)));
@@ -43,7 +43,9 @@ test('workbench link keeps an existing query and hash', () => {
 test('result text', () => {
   assert.equal(diffText(1000, 558), '1.84 s faster');
   assert.equal(diffText(1000, 1101), '0.42 s slower');
-  assert.equal(resultLine(12, 3, 5000, 5075), 'ONE CHANGE #12 🔧 ★★★ · first pick · beat the rival by 0.31 s');
+  assert.equal(resultLine(12, 3, 5000, 5075), 'ONE CHANGE #12 🔧 ★★★ · first pick · beat rival 1 of 3 by 0.31 s');
+  assert.equal(resultLine(12, 3, 5000, 5075, 1), 'ONE CHANGE #12 🔧 ★★★ · first pick · beat rival 2 of 3 by 0.31 s');
+  assert.equal(resultLine(12, 3, 5000, 5075, 2), 'ONE CHANGE #12 🔧 ★★★ · first pick · beat rival 3 of 3 by 0.31 s');
   assert.equal(resultLine(12, 2, 5000, 5000), 'ONE CHANGE #12 🔧 ★★☆ · second pick');
   assert.equal(resultLine(12, 1, 5000, 4000), 'ONE CHANGE #12 🔧 ★☆☆ · third pick');
 });
@@ -78,12 +80,24 @@ test('every part resolves, lights up, moves and restores; labels stay apart on s
 test('the headline says what happened: not fixed, fixed, then only a quicker run is a new best', () => {
   const v = (right, ticks, prevBest, changes = 2, stars) => verdict({ right, changes, ticks, prevBest, rivalTicks: 5400, stars });
   assert.deepEqual(v(false, 5000, null), { head: 'Not fixed', stars: 0, meta: 'Change 2 of 3', rival: '' });
-  assert.deepEqual(v(true, 5000, null, 1), { head: 'Fixed', stars: 3, meta: 'First pick', rival: 'Beat the rival by 1.67 s' });
-  assert.deepEqual(v(true, 5630, null), { head: 'Fixed', stars: 2, meta: 'Second pick', rival: 'Rival ahead by 0.96 s' });
-  assert.deepEqual(v(true, 5400, null, 3), { head: 'Fixed', stars: 1, meta: 'Third pick', rival: 'Level with the rival' });
-  assert.deepEqual(v(true, 5280, 5400, 2, 2), { head: 'New best', stars: 2, meta: '22.00 s · 0.50 s faster than your best', rival: 'Beat the rival by 0.50 s' });
-  assert.deepEqual(v(true, 5520, 5400, 2, 2), { head: 'No faster', stars: 2, meta: '23.00 s · 0.50 s slower than your best', rival: 'Rival ahead by 0.50 s' });
+  assert.deepEqual(v(true, 5000, null, 1), { head: 'Fixed', stars: 3, meta: 'First pick', rival: 'Beat rival 1 of 3 by 1.67 s · a faster one is next' });
+  assert.deepEqual(v(true, 5630, null), { head: 'Fixed', stars: 2, meta: 'Second pick', rival: 'Rival 1 of 3 ahead by 0.96 s' });
+  assert.deepEqual(v(true, 5400, null, 3), { head: 'Fixed', stars: 1, meta: 'Third pick', rival: 'Level with rival 1 of 3' });
+  // a repeat run that beats the rival leads with that, quicker or not; one that loses to it says New best or No faster
+  assert.deepEqual(v(true, 5280, 5400, 2, 2), { head: 'Rival 1 beaten', stars: 2, meta: '22.00 s · 0.50 s faster than your best', rival: 'Beat rival 1 of 3 by 0.50 s · a faster one is next' });
+  assert.equal(verdict({ right: true, changes: 1, ticks: 5390, prevBest: 5300, rivalTicks: 5400, level: 1 }).head, 'Rival 2 beaten');
+  assert.equal(verdict({ right: true, changes: 1, ticks: 5450, prevBest: 5500, rivalTicks: 5400 }).head, 'New best');
+  assert.deepEqual(v(true, 5520, 5400, 2, 2), { head: 'No faster', stars: 2, meta: '23.00 s · 0.50 s slower than your best', rival: 'Rival 1 of 3 ahead by 0.50 s' });
   assert.equal(v(true, 5400, 5400).meta, '22.50 s · same time as your best');
+});
+
+test('the rival line names the level raced', () => {
+  const line = (ticks, level) => verdict({ right: true, changes: 1, ticks, prevBest: null, rivalTicks: 5400, level }).rival;
+  assert.equal(line(5280, 1), 'Beat rival 2 of 3 by 0.50 s · a faster one is next');
+  assert.equal(line(5280, 2), 'Beat rival 3 of 3 by 0.50 s · that was the fastest');
+  assert.equal(line(5520, 1), 'Rival 2 of 3 ahead by 0.50 s');
+  assert.equal(line(5400, 2), 'Level with rival 3 of 3');
+  assert.equal(rivalText(5280, 5400, 2), 'Beat rival 3 of 3 by 0.50 s');   // the session screen: no suffix
 });
 
 test('stars are locked by what was stored; anything else counts the picks', () => {
@@ -92,4 +106,10 @@ test('stars are locked by what was stored; anything else counts the picks', () =
   assert.equal(lockedStars('3', 3), 3);   // storage hands back strings
   assert.equal(lockedStars(1, 1), 1);
   for (const bad of [null, undefined, '', '0', '4', 'x']) assert.equal(lockedStars(bad, 2), 2, String(bad));
+});
+
+test('a one-tick win over the rival reads as a win, and only a dead heat reads as level', () => {
+  assert.equal(rivalText(4999, 5000, 0), 'Beat rival 1 of 3 by 0.01 s');
+  assert.equal(rivalText(5001, 5000, 1), 'Rival 2 of 3 ahead by 0.01 s');
+  assert.equal(rivalText(5000, 5000, 2), 'Level with rival 3 of 3');
 });

@@ -65,21 +65,23 @@ export function choose(id) {
 }
 
 // One screen, top to bottom: the verdict, the evidence (clip, and why it worked), share, the one main button, the quiet offer.
-export function showResult({ fault, part, head, stars, meta, rival, clip, filename, copyText, onTry, onAgain, onSession }) {
+export function showResult({ fault, part, head, stars, meta, rival, clip, filename, copyText, againLabel, onTry, onAgain, onNext, onSession }) {
   clear();
   const panel = $('panel');
   $('result').hidden = false;
   panel.scrollTop = 0;
   $('corner').onclick = onSession;
   // The verdict leads. A practised second run is seconds faster whatever was changed, so no time gain over the broken car is shown.
-  el('h1', panel, head);
+  el('h1', panel, head, head === 'Not fixed' ? 'no' : head === 'No faster' ? 'flat' : '');
   if (stars) {
-    const row = el('p', panel, starRow(stars), 'stars');
+    const row = el('p', panel, '', 'stars');
+    [...starRow(stars)].forEach((c, i) => { el('span', row, c, c === '☆' ? 'off' : '').style.animationDelay = i * 120 + 'ms'; });
     row.setAttribute('role', 'img');
     row.setAttribute('aria-label', `${stars} of 3 stars`);
   }
-  el('p', panel, meta, 'count');
-  if (rival) el('p', panel, rival, 'count');
+  const pills = el('div', panel, '', 'pills');
+  el('p', pills, meta);
+  if (rival) el('p', pills, rival);
   el('p', panel, part.after, 'after');
   const mid = el('div', panel, '', 'mid'), clipBox = el('div', mid, '', 'clip');
   if (part.right) {
@@ -87,8 +89,10 @@ export function showResult({ fault, part, head, stars, meta, rival, clip, filena
     for (const line of [...fault.why, fault.exaggerated]) el('p', side, line);
   }
   stopClip = mountClip(clipBox, clip, { filename, copyText, actions: el('div', panel, '', 'row'), onShared: how => log('shared', how) });
-  const main = el('button', panel, part.right ? 'Drive again' : 'Try another part', 'big');
+  const go = el('div', panel, '', 'go');
+  const main = el('button', go, part.right ? againLabel : 'Try another part', onNext ? 'big main alt' : 'big main');
   main.onclick = part.right ? onAgain : onTry;
+  if (onNext) el('button', go, 'Next car', 'big').onclick = onNext;
   if (part.right) offer(panel, fault.id);
 }
 

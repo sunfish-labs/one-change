@@ -47,18 +47,32 @@ export function buildWorld(road) {
   const flat = () => 0, end = road.finish + 70, H = road.half;
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000),
-    new THREE.MeshLambertMaterial({ color: 0x1b1b1b, depthWrite: false }));
+    new THREE.MeshLambertMaterial({ color: 0x58a84a, depthWrite: false }));   // grass
   ground.rotation.x = -Math.PI / 2;
   ground.renderOrder = -4;
   add('ground', ground);
 
   const length = span(-20, end, 2);
-  add('road', ribbons(road, [{ ss: length, ds: [-H, H], h: flat }], 0x4a4a4a, -3));
+  add('road', ribbons(road, [{ ss: length, ds: [-H, H], h: flat }], 0x3f444c, -3));
 
   const lines = [H - 0.15, -H + 0.15].map(d => ({ ss: length, ds: [d - 0.07, d + 0.07], h: flat }));
   for (let s = -18; s < end - 3; s += 9) lines.push({ ss: span(s, s + 3, 1), ds: [-0.06, 0.06], h: flat });
   add('lines', ribbons(road, lines, 0xeeeeee, -2));
   add('finish', ribbons(road, [{ ss: [road.finish, road.finish + 1], ds: [-H, H], h: flat }], 0xffffff, -1));
+  const checks = [];   // black squares over the white line: a chequered finish
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 18; c++) if ((r + c) % 2)
+    checks.push({ ss: [road.finish + r * 0.5, road.finish + r * 0.5 + 0.5], ds: [-H + c * 0.5, -H + c * 0.5 + 0.5], h: flat });
+  add('checks', ribbons(road, checks, 0x111111, -1));
+
+  // Red and white kerbs along both edges of every bend. Paint only: the model has no kerb to hit.
+  const kerbs = [[], []], k = H - 0.95;
+  for (let s = 0; s < end; s += 2) {
+    const i = Math.min(road.n - 9, Math.floor(s / road.ds));
+    const bend = Math.abs(road.TX[i] * road.TY[i + 8] - road.TY[i] * road.TX[i + 8]) > 1e-3;
+    if (bend) for (const side of [-1, 1]) kerbs[(s / 2) % 2].push({ ss: [s, s + 2], ds: [side * k, side * (H - 0.3)], h: flat });
+  }
+  add('kerbRed', ribbons(road, kerbs[0], 0xe2382f, -2));
+  add('kerbWhite', ribbons(road, kerbs[1], 0xf6f6f6, -2));
 
   // Planks and ripples take their shape from the sim's own height function.
   const onRoad = (s, d) => road.height(s, d) + 0.004;
@@ -69,12 +83,12 @@ export function buildWorld(road) {
       planks.push({ ss: span(s0, s0 + PLANKS.len, 0.5), ds: [0, 0.075, 0.15, 0.5, 0.85, 0.925, 1].map(f => (col + f) * w), h: onRoad });
     }
   });
-  add('planks', ribbons(road, planks, 0xbdbdbd));
+  add('planks', ribbons(road, planks, 0xe2c48a));   // timber
 
   const ripples = [];
   for (let s = RIPPLES.s0 + RIPPLES.wave / 2; s < RIPPLES.s1; s += RIPPLES.wave)
     ripples.push({ ss: span(s - 0.6, s + 0.6, 0.3), ds: [-H, H], h: s2 => road.height(s2, 0) + 0.004 });
-  add('ripples', ribbons(road, ripples, 0xaaaaaa));
+  add('ripples', ribbons(road, ripples, 0xaeb4bc));
 
   const at = [];
   for (let s = 0; s <= end; s += 20) at.push(toWorld(road, s, H + 0.6, 0.4), toWorld(road, s, -H - 0.6, 0.4));
@@ -83,11 +97,29 @@ export function buildWorld(road) {
   const m = new THREE.Matrix4();
   at.forEach((p, i) => posts.setMatrixAt(i, m.makeTranslation(p[0], p[1], p[2])));
   add('posts', posts);
+
+  // Trees on both sides, so speed and bends read against something. Two meshes, however many trees.
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const spots = [];
+  for (let s = -10; s <= end + 40; s += 11) for (const side of [-1, 1]) spots.push([toWorld(road, s + rnd() * 8, side * (H + 6 + rnd() * 26), 0), 0.7 + rnd() * 0.8]);
+  const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(1.7, 4.6, 6).translate(0, 3.5, 0), new THREE.MeshLambertMaterial({ color: 0x2f7f3c }), spots.length);
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.3, 1.4, 5).translate(0, 0.7, 0), new THREE.MeshLambertMaterial({ color: 0x6d4c30 }), spots.length);
+  spots.forEach(([p, size], i) => { m.makeScale(size, size, size).setPosition(p[0], 0, p[2]); crowns.setMatrixAt(i, m); trunks.setMatrixAt(i, m); });
+  add('crowns', crowns); add('trunks', trunks);
+
+  // A gantry over the finish line.
+  const gantry = new THREE.Group(), fi = Math.floor(road.finish / road.ds), f = toWorld(road, road.finish, 0, 0);
+  gantry.position.set(f[0], 0, f[2]); gantry.rotation.y = Math.atan2(road.TY[fi], road.TX[fi]);
+  const white = new THREE.MeshLambertMaterial({ color: 0xf6f6f6 });
+  for (const side of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 4.6, 0.3), white); post.position.set(0, 2.3, side * (H + 0.5)); gantry.add(post); }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.9, 2 * H + 1.6), new THREE.MeshLambertMaterial({ color: 0xe2382f }));
+  beam.position.y = 4.6; gantry.add(beam);
+  add('gantry', gantry);
   return world;
 }
 
 // ---------- car ----------
-export function makeCar({ color = 0x9a9a9a, ghost = false } = {}) {
+export function makeCar({ color = 0x2b62e3, ghost = false } = {}) {
   const phantom = ghost && new THREE.MeshBasicMaterial({ color: 0x8fd0ff, transparent: true, opacity: 0.35, depthWrite: false });
   const mat = c => phantom || new THREE.MeshLambertMaterial({ color: c });
   const accent = new THREE.MeshLambertMaterial({ color: 0xff8a00, emissive: 0x552d00 });
@@ -109,6 +141,8 @@ export function makeCar({ color = 0x9a9a9a, ghost = false } = {}) {
   box(body, paint, 0.35, 0.05, 1.5, a + 0.7, 0.16, 0);               // front wing
   box(body, paint, 0.4, 0.05, 1.1, -b - 0.45, 0.68, 0);              // rear wing
   box(body, metal, 0.08, 0.3, 0.08, -b - 0.45, 0.52, 0);             // its post
+  if (!ghost) mesh(object, new THREE.PlaneGeometry(a + b + 0.7, 1.75).rotateX(-Math.PI / 2),   // a shadow that stays flat, just above plank height
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.2, depthWrite: false }), (a - b) / 2, 0.08, 0, 'shadow');
 
   box(attitude, light, 0.05, 0.05, 1.1, a + 0.16, 0.36, 0, 'rack');
   box(attitude, light, 0.05, 0.05, 0.9, a - 0.24, 0.50, 0, 'frontBar');
@@ -208,7 +242,8 @@ export function makeRival() {
     object.position.set(run.X, 0, -run.Y);
     object.rotation.y = Math.atan2(run.hy, run.hx);
   }
-  return { object, update };
+  // yellow, orange, red: each rival is quicker than the last
+  return { object, update, setLevel: n => material.color.setHex([0xffd24a, 0xff8f2e, 0xff4a3d][n] || 0xffd24a) };
 }
 
 // Raised three-quarter view from the front left, backed off until the car nearly fills the width.
@@ -240,13 +275,37 @@ export function createView(canvas, road) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   let ratio = Math.min(window.devicePixelRatio || 1, 2), width = 0, height = 0, yaw = null;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x33383d);
-  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+  scene.background = new THREE.Color(0xa6d8f7);
+  scene.fog = new THREE.Fog(0xa6d8f7, 200, 690);   // the far ground fades into the sky
+  const sun = new THREE.DirectionalLight(0xfff2d6, 1.7);
   sun.position.set(-4, 10, 6);
   const car = makeCar();
   const ghostCar = makeCar({ ghost: true });
   const rivalCar = makeRival();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.8), sun, buildWorld(road), car.object, ghostCar.object, rivalCar.object);
+  // Tyre smoke: puffs from the rear wheels whenever the car slides or leaves the road. One mesh for all of them.
+  const PUFFS = 36, puffs = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false }), PUFFS);
+  puffs.frustumCulled = false;
+  const puff = Array.from({ length: PUFFS }, () => ({ age: 9, x: 0, z: 0 })), pm = new THREE.Matrix4();
+  let nextPuff = 0, sincePuff = 0;
+  function smoke(run, dt) {
+    sincePuff += dt;
+    const sliding = run && run.vx > 3 && (Math.abs(run.vy) / Math.max(run.vx, 4) > 0.18 || run.off[0] || run.off[1] || run.off[2] || run.off[3]);
+    if (sliding && sincePuff > 0.035) {
+      sincePuff = 0;
+      for (const side of [-1, 1]) {
+        const p = puff[nextPuff]; nextPuff = (nextPuff + 1) % PUFFS; p.age = 0;
+        p.x = run.X - CAR.b * run.hx - side * CAR.track / 2 * run.hy; p.z = -(run.Y - CAR.b * run.hy + side * CAR.track / 2 * run.hx);
+      }
+    }
+    puff.forEach((p, i) => {
+      p.age += dt;
+      const size = p.age < 0.6 ? 0.25 + 1.3 * p.age : 0;
+      puffs.setMatrixAt(i, pm.makeScale(size, size, size).setPosition(p.x, 0.2 + 1.3 * p.age, p.z));
+    });
+    puffs.instanceMatrix.needsUpdate = true;
+  }
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x6f8f5f, 1.7), sun, buildWorld(road), car.object, ghostCar.object, rivalCar.object, puffs);
   const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 700);
   const look = new THREE.Vector3();
   let asking = null;          // the question view: { parked, from, fromLook, t }
@@ -266,6 +325,7 @@ export function createView(canvas, road) {
     if (ghost) ghostCar.update(ghost);
     rivalCar.object.visible = !!rival;
     if (rival) rivalCar.update(rival);
+    smoke(asking ? null : run, dt);
     if (asking) {
       car.update(asking.parked);
       asking.t = Math.min(1, asking.t + dt / 0.6);
@@ -291,6 +351,7 @@ export function createView(canvas, road) {
   return {
     render,
     reset() { yaw = null; asking = null; car.restore(); },
+    setRivalLevel(n) { rivalCar.setLevel(n); },
     // Park the finished car flat with straight wheels, light up the candidate parts and move the camera round.
     ask(run, names) {
       const parked = { X: run.X, Y: run.Y, hx: run.hx, hy: run.hy, s: run.s, z: 0, roll: 0, pitch: 0, c: [0, 0, 0, 0], angle: [0, 0, 0, 0] };

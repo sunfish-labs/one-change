@@ -1,10 +1,10 @@
 // Boot, game loop, input, and the order of screens: drive -> question -> change -> drive -> result.
 import { buildRoad, createRun, driverSteer, racingLine, HZ } from './sim.js';
-import { FAULTS, RIVAL, RIVAL_LEAD, setupFor, faultIndex } from './faults.js';
+import { FAULTS, RIVALS, RIVAL_LEAD, setupFor, faultIndex } from './faults.js';
 import { selfTest, EXPECTED } from './selftest.js';
 import { createView } from './view.js';
 import * as ui from './ui.js';
-import { lockedStars, resultLine, starRow, verdict } from './text.js';
+import { lockedStars, resultLine, rivalText, starRow, verdict } from './text.js';
 import { log, events, checkReturn } from './log.js';
 
 const $ = id => document.getElementById(id);
@@ -17,7 +17,8 @@ const newRecording = () => ({ steer: new Int8Array(MAX_TICKS), brake: new Uint8A
 const pointers = new Set(), keys = new Set();
 let steerId = null, startX = 0, touchSteer = 0, keySteer = 0;
 let run, view, road, curves, fault, faultNo;
-const auto = new URLSearchParams(location.search).has('auto');
+const params = new URLSearchParams(location.search);
+const auto = params.has('auto'), all = params.has('all');   // ?all: one link for every car
 let state = 'drive', recording, setup;
 let first = null;      // the first broken run { setup, rec, ticks }: never overwritten
 let best = null;       // quickest run of the fixed car, in ticks
@@ -26,10 +27,13 @@ const tried = [];      // part ids, in the order tried
 const played = [];     // one entry per run, for the session screen: which car, and how it went
 let carName = 'broken';
 let solve = null;      // the first solve: { stars, changes, ticks }
-let rival, rivalTicks, line; // the ghost to race, its finish time (which never changes) and the line it drives
+let rival, line;       // the ghost to race and the line the rivals drive
+let level = 0;         // which rival the next drive races; each car starts at the first and it never goes down
+const rivalTicks = []; // each level's finish time on the player's clock, which never changes
+const solved = new Set();   // fault ids solved in this visit
 
 const stepRival = r => { if (!r.finished) r.step(driverSteer(line, r), false); };
-const newRival = () => { const r = createRun(road, curves, RIVAL); for (let i = 0; i < RIVAL_LEAD; i++) stepRival(r); return r; };   // it starts up the road
+const newRival = () => { const r = createRun(road, curves, RIVALS[level]); for (let i = 0; i < RIVAL_LEAD; i++) stepRival(r); return r; };   // it starts up the road
 
 function release(e) {
   pointers.delete(e.pointerId);
@@ -91,13 +95,34 @@ function enter(next) {
   document.body.classList.toggle('driving', next === 'drive');
 }
 
+function setLevel(n) {
+  level = n;
+  view.setRivalLevel && view.setRivalLevel(level);
+}
+
+// Everything that belongs to one car. The session list and the solved set last the whole visit.
+function loadCar(index) {
+  fault = FAULTS[index];
+  faultNo = index + 1;
+  first = best = solve = ghost = part = null;
+  carName = 'broken';
+  tried.length = 0;
+  setLevel(0);
+}
+
+function nextCar() {
+  loadCar(faultNo % FAULTS.length);
+  log('next_car', fault.id);
+  drive(setupFor(fault, null));
+}
+
 function drive(runSetup) {
   setup = runSetup;
   run = createRun(road, curves, setup);
   recording = newRecording();
   ghost = first ? createRun(road, curves, first.setup) : null;
   rival = newRival();
-  played.push({ car: part ? part.id : carName, resets: 0 });
+  played.push({ fault: fault.id, car: part ? part.id : carName, resets: 0 });
   ui.clear();
   view.reset();
   acc = 0; resets = 0;
@@ -117,9 +142,9 @@ function ask() {
   view.ask(run, fault.parts.map(p => p.mesh));
 }
 
-// Stars are locked for the day. ?d= pages are test links: they neither read nor write.
+// Stars are locked for the day. ?d= and ?all pages are test links: they neither read nor write.
 function dayStars(changes) {
-  const test = new URLSearchParams(location.search).has('d'), key = 'oc_stars_' + Math.floor(Date.now() / 86400000);
+  const test = params.has('d') || all, key = 'oc_stars_' + Math.floor(Date.now() / 86400000);
   let stored = null;
   try { if (!test) stored = localStorage.getItem(key); } catch (err) {}
   const stars = lockedStars(stored, changes);
@@ -130,7 +155,8 @@ function dayStars(changes) {
 function finish() {
   const runInfo = played[played.length - 1];
   runInfo.stars = 0;
-  runInfo.rival = verdict({ right: true, changes: 1, ticks: run.finishTick, prevBest: null, rivalTicks }).rival;
+  const raced = level, paceTicks = rivalTicks[raced];
+  runInfo.rival = rivalText(run.finishTick, paceTicks, raced);
   if (!first) {
     first = { setup, rec: recording, ticks: run.finishTick };
     log('run_finished');
@@ -145,18 +171,23 @@ function finish() {
       log('solved');
       solve = { stars: dayStars(tried.length), changes: tried.length, ticks: run.finishTick };
     }
+    solved.add(fault.id);
     runInfo.stars = solve.stars;
     if (best === null || run.finishTick < best) best = run.finishTick;
   }
-  const result = verdict({ right: part.right, changes: tried.length, ticks: run.finishTick, prevBest, rivalTicks, stars: solve ? solve.stars : undefined });
+  const result = verdict({ right: part.right, changes: tried.length, ticks: run.finishTick, prevBest, rivalTicks: paceTicks, level: raced, stars: solve ? solve.stars : undefined });
+  const unlocked = part.right && run.finishTick < paceTicks && raced < RIVALS.length - 1;
+  if (unlocked) { setLevel(raced + 1); log('rival_up', level + 1); }
   ui.showResult({
     fault, part,
     ...result,
     clip: { road, curves, fault, first, attempt: { setup, rec: recording }, text: part.right ? `Fixed ${starRow(result.stars)}` : 'Not fixed' },
     filename: `one-change-${faultNo}`,
-    copyText: part.right ? resultLine(faultNo, solve.stars, run.finishTick, rivalTicks) : '',   // the result line is for a solve
+    copyText: part.right ? resultLine(faultNo, solve.stars, run.finishTick, paceTicks, raced) : '',   // the result line is for a solve
     onTry: ask,
     onAgain: () => { log('played_again'); drive(setup); },   // only a free choice to drive again counts, not trying another part
+    againLabel: unlocked ? `Race rival ${level + 1} of ${RIVALS.length}` : 'Drive again',
+    onNext: all && part.right && solved.size < FAULTS.length ? nextCar : null,
     onSession: openSession
   });
 }
@@ -166,11 +197,12 @@ function openSession() {
   sessionOpen = true;
   releaseAll();
   const info = () => [
+    ...(all ? [`all cars · ${[...new Set(played.map(p => p.fault))].join(', ')}`] : []),
     ...events.map(e => `${(e.t / 1000).toFixed(1).padStart(6)}  ${e.name}${e.detail === undefined ? '' : ' ' + e.detail}`),
     '',
     `fps ${stats.fps}${stats.capped ? ' capped at 30 (Low Power Mode?)' : ''} · lowest ${stats.minFps} · draw calls ${stats.drawCalls}`,
     `fault ${fault.id} · tried ${tried.join(', ') || '-'}`,
-    ...played.map((p, i) => `run ${i + 1}: ${fault.id} ${p.car} · ${p.time === undefined ? 'unfinished' : p.time.toFixed(2) + ' s'} · put back ${p.resets}× · first steer ${p.steerAt === undefined ? 'none' : p.steerAt.toFixed(1) + ' s'}${p.time === undefined ? '' : ` · ${p.stars} stars · ${p.rival}`}`)
+    ...played.map((p, i) => `run ${i + 1}: ${p.fault} ${p.car} · ${p.time === undefined ? 'unfinished' : p.time.toFixed(2) + ' s'} · put back ${p.resets}× · first steer ${p.steerAt === undefined ? 'none' : p.steerAt.toFixed(1) + ' s'}${p.time === undefined ? '' : ` · ${p.stars} stars · ${p.rival}`}`)
   ];
   const close = () => { sessionOpen = false; last = 0; ui.changed(); };
   const show = code => ui.showSession([...info(), code, navigator.userAgent].join('\n'), close);
@@ -238,15 +270,17 @@ async function boot() {
   curves = await res.json();
   road = buildRoad();
   line = racingLine(road);
-  const params = new URLSearchParams(location.search), fix = params.get('fix');
+  const fix = params.get('fix');
   let index = faultIndex(Date.now(), params.get('d'));
   if (!FAULTS[index]) index = faultIndex(Date.now());
-  fault = FAULTS[index];
-  faultNo = index + 1;
+  if (all) index = Math.floor(Math.random() * FAULTS.length);
   view = createView($('view'), road);
-  const pace = newRival();
-  while (!pace.finished) stepRival(pace);
-  rivalTicks = pace.finishTick - RIVAL_LEAD;   // on the player's clock
+  for (level = 0; level < RIVALS.length; level++) {
+    const pace = newRival();
+    while (!pace.finished) stepRival(pace);
+    rivalTicks.push(pace.finishTick - RIVAL_LEAD);   // on the player's clock
+  }
+  loadCar(index);
   if (fix === 'good' || fault.parts.some(p => p.id === fix)) carName = fix;
   drive(fix === 'good' ? {} : setupFor(fault, fix));
   requestAnimationFrame(frame);

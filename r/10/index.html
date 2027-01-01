@@ -6,12 +6,13 @@
 <title>ONE CHANGE</title>
 <style>
 html, body { position: fixed; inset: 0; margin: 0; overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-body { background: #4a4a4a; color: #fff; font: 600 16px -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+body { background: #7ec3f0; color: #fff; font: 600 16px -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 #view, #pad { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: block; }
 #pad { touch-action: none; }
 #hud, #track { position: fixed; pointer-events: none; text-shadow: 0 1px 3px #000; }
 body:not(.driving) #hud, body:not(.driving) #track { display: none; }
-#hud { top: calc(10px + env(safe-area-inset-top)); left: 14px; opacity: .8; }
+#hud { top: calc(10px + env(safe-area-inset-top)); left: 14px; font-size: 18px; font-weight: 700; }
+#clock:not(:empty) { background: rgba(16,24,36,.7); border-radius: 999px; padding: 4px 12px; }
 #track { left: 25%; width: 50%; bottom: calc(36px + env(safe-area-inset-bottom)); height: 2px; background: #fff; opacity: .3; }
 #dot { position: absolute; top: -6px; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 7px; background: #fff; }
 
@@ -19,27 +20,34 @@ body:not(.driving) #hud, body:not(.driving) #track { display: none; }
 #ui { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; touch-action: manipulation; }
 button, a, input { font: inherit; pointer-events: auto; }
 button { color: #fff; background: #333a41; border: 1px solid #778; border-radius: 10px; min-height: 48px; padding: 6px 16px; }
-#q { position: absolute; top: calc(14px + env(safe-area-inset-top)); left: 16px; right: 16px; margin: 0; text-align: center; font-size: 20px; text-shadow: 0 1px 3px #000; }
+#q { position: absolute; top: calc(14px + env(safe-area-inset-top)); left: 16px; right: 16px; margin: 0; text-align: center; font-size: 22px; font-weight: 900; font-style: italic; letter-spacing: -0.5px; text-shadow: 0 1px 3px #000; }
 #lines { position: absolute; width: 100%; height: 100%; }
 #lines line { stroke: #ff8a00; stroke-width: 2; }
-.label { position: absolute; top: 0; left: 0; max-width: 72%; text-align: left; background: rgba(20,20,20,.92); border-color: #ff8a00; transition: opacity .25s; }
+.label { position: absolute; top: 0; left: 0; max-width: 72%; text-align: left; background: rgba(20,20,20,.92); border-color: #ff8a00; border-radius: 12px; box-shadow: 0 3px 0 #a85400; transition: opacity .25s; }
 .label b, .label span { display: block; }
 .label span { font-weight: 400; font-size: 14px; }
-.label:disabled { opacity: .45; border-color: #666; color: #aaa; }
-.label.chosen:disabled { opacity: 1; border-color: #ff8a00; color: #fff; }
+.label:disabled { opacity: .45; border-color: #666; box-shadow: 0 3px 0 #333; color: #aaa; }
+.label.chosen:disabled { opacity: 1; border-color: #ff8a00; box-shadow: 0 3px 0 #a85400; color: #fff; }
 .faded, .label.faded:disabled { opacity: 0; transition: opacity .25s; }
 
-#result { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(18,20,23,.94); pointer-events: auto; }
+#result { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(16,24,36,.93); pointer-events: auto; }
 #panel { height: 100%; box-sizing: border-box; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; text-align: center;
   display: flex; flex-direction: column; align-items: center; gap: 8px;
   padding: calc(14px + env(safe-area-inset-top)) 16px calc(10px + env(safe-area-inset-bottom));
   /* the clip takes what one screen has left after everything else, so the page fits without scrolling on most phones */
   --clip: clamp(150px, calc(100vh - 470px), 300px); --clip: clamp(150px, calc(100dvh - 470px), 300px); }
 #panel > * { flex: none; width: 100%; max-width: 420px; box-sizing: border-box; margin: 0; }
-#panel h1 { font-size: 40px; line-height: 1.1; }
+#panel h1 { font-size: 40px; line-height: 1.1; font-weight: 900; font-style: italic; letter-spacing: -0.5px; color: #6fe06f; }
+#panel h1.no { color: #ff9a3d; }
+#panel h1.flat { color: #fff; }
 #panel p { margin: 0; }
 .stars { font-size: 36px; line-height: 1.1; letter-spacing: 6px; color: #ffd24a; }
-.count { opacity: .6; font-size: 14px; }
+.stars span { display: inline-block; animation: pop .35s ease-out backwards; }
+.stars .off { opacity: .3; }
+@keyframes pop { from { transform: scale(0); } 70% { transform: scale(1.25); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .stars span { animation: none; } }
+.pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; font-size: 13px; }
+.pills p { background: rgba(255,255,255,.08); border-radius: 12px; padding: 3px 10px; }
 .after { font-size: 15px; }
 @media (max-height: 600px) { #panel { gap: 5px; } #panel h1 { font-size: 32px; } .stars { font-size: 28px; } }   /* short in-app browsers */
 #panel > .mid { flex: 1 0 auto; display: flex; justify-content: center; align-items: center; gap: 14px; }
@@ -53,7 +61,12 @@ button { color: #fff; background: #333a41; border: 1px solid #778; border-radius
 .row a, .offer a { color: #8ab4ff; display: inline-block; padding: 10px 4px; }
 .quiet { background: none; font-size: 14px; }
 .select { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
-#panel > .big { min-height: 52px; font-size: 19px; background: #2b5fd9; border: 0; }
+.go { display: flex; gap: 10px; }
+.big { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 6px 8px; font-size: 19px; font-weight: 800; color: #1b1b1b; background: #ffb300; border: 0; border-radius: 14px; box-shadow: 0 3px 0 #a87600; }
+.big.main { flex-grow: 1.5; }
+.big.alt { color: #fff; background: #2f3b4a; box-shadow: 0 3px 0 #1a222c; }
+.big:active { transform: translateY(2px); box-shadow: 0 1px 0 #a87600; }
+.big.alt:active { box-shadow: 0 1px 0 #1a222c; }
 .small { font-size: 12px; font-weight: 400; opacity: .7; }
 .offer { position: relative; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 14px; padding: 0 40px; font-size: 14px; font-weight: 400; }
 .offer .quiet { border: 0; min-height: 40px; padding: 6px 4px; color: #8ab4ff; text-decoration: underline; }

@@ -77,7 +77,9 @@ export const FAULTS = [
 // 25.0 s on the player's clock. The owner's first fixed-car runs by thumb were 25.30, 22.56 and 24.94 s.
 // It never brakes or lifts: on this road the healthy car takes every bend flat out. A road with a tighter bend
 // needs a rival that brakes.
-export const RIVAL = { power: 30200 };
+// Three rivals, each met by beating the one before. Every car starts at the first, so first fixed runs compare.
+// On the player's clock: about 25.0, 23.8 and 22.7 s. The owner's best runs by thumb are 22.48 to 22.65 s.
+export const RIVALS = [{ power: 30200 }, { power: 35500 }, { power: 41500 }];
 export const RIVAL_LEAD = 480;
 
 export function setupFor(fault, partId) {

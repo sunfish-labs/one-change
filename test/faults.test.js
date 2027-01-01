@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { buildRoad, createRun, driverSteer, racingLine, stateHash, HZ, RIPPLES } from '../src/sim.js';
-import { FAULTS, RIVAL, RIVAL_LEAD, setupFor } from '../src/faults.js';
+import { FAULTS, RIVALS, RIVAL_LEAD, setupFor } from '../src/faults.js';
 import { selfTest, EXPECTED } from '../src/selftest.js';
 
 const curves = JSON.parse(fs.readFileSync(new URL('../data/curves.json', import.meta.url)));
@@ -143,7 +143,7 @@ test('with a wobbly thumb (20 different drives each): good and right-fix cars ne
 });
 
 test('the rival is a clean, catchable lap: never lost, about 25 s, and no broken car can beat it even with the robot driving', () => {
-  const rival = drive(RIVAL, { line: true });
+  const rival = drive(RIVALS[0], { line: true });
   rival.time -= RIVAL_LEAD / HZ;   // it starts up the road, so on the player's clock it finishes this much sooner
   assert.equal(rival.off, 0);
   assert.ok(rival.slip < 0.25);
@@ -156,7 +156,7 @@ test('the rival drives a racing line: wide before each bend, inside at its middl
   const road = buildRoad(), line = racingLine(road);
   for (let j = 0; j < road.n; j++) assert.ok(Math.abs(line.d[j]) <= 3, 'the line stays 1.5 m inside the road edge');
   assert.equal(line.d[0], 0, 'it leaves from the player\'s spot');
-  const shipped = drive(RIVAL, { line: true }), w = shipped.where;   // where the car actually went, not where it aimed
+  const shipped = drive(RIVALS[0], { line: true }), w = shipped.where;   // where the car actually went, not where it aimed
   assert.ok(!shipped.anyOff, 'the rival as shipped never puts a wheel off the road');
   // bend 1 is a left (136 to 270 m), bend 2 a right (326 to 460 m), then a left-right S (506 to 660 m). Left is +.
   assert.ok(w[100] < -2 && w[200] > 2.5, 'bend 1: right side on the way in, left kerb in the middle: ' + w[100] + ', ' + w[200]);
@@ -174,4 +174,14 @@ test('a thumb can copy the rival: 20 wobbly drives along the racing line, good c
   const count = setup => Array.from({ length: 20 }, (_, i) => drive(setup, { line: true, seed: (i + 1) * 7919 })).filter(lost).length;
   assert.equal(count({}), 0, 'good car');
   for (const f of FAULTS) assert.equal(count(setupFor(f, f.parts.find(p => p.right).id)), 0, f.id + ' right fix');
+});
+
+test('three rivals: each quicker than the last, none ever lost or a wheel off, the first a stranger can catch and the last near the limit', () => {
+  const t = RIVALS.map(r => { const m = drive(r, { line: true }); assert.equal(m.off, 0); assert.ok(!m.anyOff && m.slip < 0.25); return m.time - RIVAL_LEAD / HZ; });
+  assert.equal(t.length, 3);
+  assert.ok(t[0] > 24.5 && t[0] < 25.5, 'first ' + t[0]);
+  assert.ok(t[1] > 23.5 && t[1] < 24.1, 'second ' + t[1]);
+  assert.ok(t[2] > 22.5 && t[2] < 22.9, 'third ' + t[2]);
+  // the healthy car flat out on the same line must still beat the quickest rival, or nobody can
+  assert.ok(drive({}, { line: true }).time < t[2] - 0.3);
 });
