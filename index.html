@@ -12,7 +12,10 @@ body { background: #7ec3f0; color: #fff; font: 600 16px -apple-system, system-ui
 #hud, #track { position: fixed; pointer-events: none; text-shadow: 0 1px 3px #000; }
 body:not(.driving) #hud, body:not(.driving) #track { display: none; }
 #hud { top: calc(10px + env(safe-area-inset-top)); left: 14px; font-size: 18px; font-weight: 700; }
-#clock:not(:empty) { background: rgba(16,24,36,.7); border-radius: 999px; padding: 4px 12px; }
+#hud { display: flex; gap: 8px; }
+#clock:not(:empty), #gap { background: rgba(16,24,36,.7); border-radius: 999px; padding: 4px 12px; }
+#gap::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 2px; background: var(--rival, #ffd24a); }   /* the rival's color */
+#gap.ahead { color: #7df08a; }
 #track { left: 25%; width: 50%; bottom: calc(36px + env(safe-area-inset-bottom)); height: 2px; background: #fff; opacity: .3; }
 #dot { position: absolute; top: -6px; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 7px; background: #fff; }
 
@@ -96,7 +99,7 @@ body:not(.driving) #mute { display: none; }
 <body>
 <canvas id="view"></canvas>
 <div id="pad"></div>
-<div id="hud"><div id="clock"></div></div>
+<div id="hud"><div id="clock"></div><div id="gap" hidden></div></div>
 <div id="track"><div id="dot"></div></div>
 <div id="ui">
   <svg id="lines" aria-hidden="true"></svg>

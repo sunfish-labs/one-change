@@ -185,3 +185,30 @@ test('three rivals: each quicker than the last, none ever lost or a wheel off, t
   // the healthy car flat out on the same line must still beat the quickest rival, or nobody can
   assert.ok(drive({}, { line: true }).time < t[2] - 0.3);
 });
+
+test('a drive that is ended early still shows its failure: same gate as the full lap, measured only up to the cut', async () => {
+  const { driveEnds } = await import('../src/faults.js');
+  const road = buildRoad();
+  // one wobbly drive, stopped where the game stops it; returns whether the car was visibly lost by then, and when it stopped
+  const cut = (f, id, seed0) => {
+    const right = !!(id && f.parts.find(p => p.id === id).right), run = createRun(road, curves, setupFor(f, id));
+    let seed = seed0, wob = 0, lost = false;
+    while (!run.finished && !driveEnds(f, right, run.s, run.tick / HZ)) {
+      if (run.tick % 24 === 0) { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; wob = ((seed >>> 16) % 41) - 20; }
+      run.step(Math.max(-127, Math.min(127, driverSteer(road, run) + wob)), false);
+      if (Math.abs(run.vy / Math.max(run.vx, 4)) > 0.5 || (run.s >= 128 && run.s < 320 && Math.abs(run.d) > 4.5) || run.off.every(Boolean)) lost = true;
+    }
+    return { lost, t: run.tick / HZ, finished: run.finished };
+  };
+  const seeds = Array.from({ length: 20 }, (_, i) => (i + 1) * 7919);
+  for (const f of FAULTS) {
+    const broken = seeds.map(s => cut(f, null, s));
+    assert.ok(broken.filter(r => r.lost).length >= 15, `${f.id} broken car is lost before its drive ends: ${broken.filter(r => r.lost).length}/20`);
+    assert.ok(broken.every(r => !r.finished && r.t >= f.clipStart + 8 && r.t < 20), `${f.id} broken drive ends between the clip's end and 20 s: ${broken.map(r => r.t.toFixed(1))}`);
+    for (const p of f.parts) {
+      const runs = seeds.map(s => cut(f, p.id, s));
+      if (p.right) assert.ok(runs.every(r => r.finished), `${f.id} fixed car runs to the flag`);
+      else assert.ok(runs.filter(r => r.lost).length >= 5, `${f.id} wrong part ${p.id} fails before its drive ends: ${runs.filter(r => r.lost).length}/20`);
+    }
+  }
+});

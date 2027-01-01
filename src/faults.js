@@ -4,6 +4,8 @@
 //   mesh: rack | frontSprings | rearSprings | springs | dampers | frontBar | rearBar | body | frontWheels
 //   anim: up | thick | thin | toeIn
 // Numbers here are tuned in the model's tests (test/faults.test.js). Text is shown to players as written.
+// `action` is the big line on a label, in plain words; `label` is the part's name, shown small under it and used in later text.
+// `shownBy` is how far down the road (m) a car that is not fixed must get before its drive may end: past the stretch where this fault shows.
 // Every wrong part must visibly fail (the car is lost in at least 5 of 20 wobbly drives), or "Not fixed" would be unfair.
 // A change that half-works in real life (stiffer front springs for bump steer, a stiffer front bar for a stiff rear bar) is not offered.
 // The checkable source for each fault is kept with the gate report, not shipped.
@@ -13,15 +15,15 @@ export const FAULTS = [
     id: 'rack',
     question: 'It darted over the bumps. What would you change?',
     setup: { frontToe: 'rackLow' },
-    clipStart: 2.4,
+    clipStart: 2.4, shownBy: 430,
     parts: [
-      { id: 'rack', label: 'Steering rack', action: 'Raise it', mesh: 'rack', anim: 'up', right: true,
+      { id: 'rack', label: 'Steering rack', action: 'Raise the steering', mesh: 'rack', anim: 'up', right: true,
         change: { frontToe: 'rackCorrect' },
         after: 'Straight over the bumps. The wheels stopped steering themselves.' },
-      { id: 'frontSprings', label: 'Front springs', action: 'Softer', mesh: 'frontSprings', anim: 'thin', right: false,
+      { id: 'frontSprings', label: 'Front springs', action: 'Soften the front', mesh: 'frontSprings', anim: 'thin', right: false,
         change: { kF: 16000 },
         after: 'Worse. Softer springs let the wheels move farther, and every bit of movement steers them.' },
-      { id: 'toe', label: 'Front wheels', action: 'Point them in', mesh: 'frontWheels', anim: 'toeIn', right: false,
+      { id: 'toe', label: 'Front wheels', action: 'Point the wheels inward', mesh: 'frontWheels', anim: 'toeIn', right: false,
         change: { staticToeF: 1.2 },
         after: 'Still darts, because every bump still steers the wheels. And now the tires scrub sideways all the time, so it is slower.' }
     ],
@@ -33,12 +35,12 @@ export const FAULTS = [
     id: 'rebound',
     question: 'It sank lower on every ripple, then slid wide. What would you change?',
     setup: { rebF: 26000, rebR: 26000 },
-    clipStart: 5.2,
+    clipStart: 5.2, shownBy: 300,
     parts: [
-      { id: 'dampers', label: 'Dampers', action: 'Let them spring back faster', mesh: 'dampers', anim: 'thin', right: true,
+      { id: 'dampers', label: 'Dampers', action: 'Let the wheels drop back faster', mesh: 'dampers', anim: 'thin', right: true,
         change: { rebF: 3200, rebR: 3400 },
         after: 'It rides the ripples at full height and the tires stay on the road.' },
-      { id: 'springs', label: 'Springs', action: 'Stiffer', mesh: 'springs', anim: 'thick', right: false,
+      { id: 'springs', label: 'Springs', action: 'Make the springs stiffer', mesh: 'springs', anim: 'thick', right: false,
         change: { kF: 52000, kR: 56000 },
         after: 'It sinks less, but now it chatters across the ripples and still slides.' },
       { id: 'height', label: 'Ride height', action: 'Raise the car', mesh: 'body', anim: 'up', right: false,
@@ -53,15 +55,15 @@ export const FAULTS = [
     id: 'rearbar',
     question: 'The back snapped around in the bend. What would you change?',
     setup: { arbR: 60000 },
-    clipStart: 6.0,
+    clipStart: 6.0, shownBy: 300,
     parts: [
-      { id: 'rearBar', label: 'Rear anti-roll bar', action: 'Softer', mesh: 'rearBar', anim: 'thin', right: true,
+      { id: 'rearBar', label: 'Rear anti-roll bar', action: 'Soften the bar linking the rear wheels', mesh: 'rearBar', anim: 'thin', right: true,
         change: { arbR: 8000 },
         after: 'The back stays planted. Both rear tires share the work again.' },
-      { id: 'frontBar', label: 'Front anti-roll bar', action: 'Softer', mesh: 'frontBar', anim: 'thin', right: false,
+      { id: 'frontBar', label: 'Front anti-roll bar', action: 'Soften the bar linking the front wheels', mesh: 'frontBar', anim: 'thin', right: false,
         change: { arbF: 8000 },
         after: 'Worse. A softer front grips harder in the bend, so the rear lets go even sooner.' },
-      { id: 'rearSprings', label: 'Rear springs', action: 'Stiffer', mesh: 'rearSprings', anim: 'thick', right: false,
+      { id: 'rearSprings', label: 'Rear springs', action: 'Make the rear springs stiffer', mesh: 'rearSprings', anim: 'thick', right: false,
         change: { kR: 62000 },
         after: 'No better. The rear still carries too much of the cornering load, and it still lets go.' }
     ],
@@ -81,6 +83,14 @@ export const FAULTS = [
 // On the player's clock: about 25.0, 23.8 and 22.7 s. The owner's best runs by thumb are 22.48 to 22.65 s.
 export const RIVALS = [{ power: 30200 }, { power: 35500 }, { power: 41500 }];
 export const RIVAL_LEAD = 480;
+
+// A car that is not fixed does not need the whole lap: its drive ends once the fault has had its stretch of road
+// (shownBy) and the 8 s the clip shows from clipStart. A car that keeps leaving the road is not made to finish either.
+// A fixed car always runs to the flag: the stars and the rival time need the lap. s in metres, t in seconds.
+export function driveEnds(fault, fixed, s, t) {
+  const clip = fault.clipStart + 8.2;
+  return !fixed && ((s >= fault.shownBy && t >= clip) || t >= clip + 5);
+}
 
 export function setupFor(fault, partId) {
   const part = partId ? fault.parts.find(p => p.id === partId) : null;

@@ -47,8 +47,8 @@ export function showQuestion(fault, tried, onPick) {
   message(fault.question);
   labels = fault.parts.map(part => {
     const button = el('button', $('labels'), '', 'label');
-    el('b', button, part.label);
-    el('span', button, part.action);
+    el('b', button, part.action);   // plain words lead; the part's name sits under them
+    el('span', button, part.label);
     button.disabled = tried.includes(part.id);
     button.onclick = () => onPick(part);
     const line = $('lines').appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'line'));

@@ -1,6 +1,6 @@
 // Boot, game loop, input, and the order of screens: drive -> question -> change -> drive -> result.
 import { buildRoad, createRun, driverSteer, racingLine, HZ } from './sim.js';
-import { FAULTS, RIVALS, RIVAL_LEAD, setupFor, faultIndex } from './faults.js';
+import { FAULTS, RIVALS, RIVAL_LEAD, setupFor, faultIndex, driveEnds } from './faults.js';
 import { selfTest, EXPECTED } from './selftest.js';
 import { createView } from './view.js';
 import * as ui from './ui.js';
@@ -155,7 +155,8 @@ function drive(runSetup) {
   const steerHint = matchMedia('(pointer: coarse)').matches ? 'Drag to steer.' : 'Arrow keys steer, Space brakes.';
   if (!first) ui.tip('This car is broken.', `${steerHint} Then fix one part.`, true);
   else if (state === 'change') ui.tip(`${part.label}: changed.`, 'Beat your ghost and the yellow car.');
-  else ui.tip(`Rival ${level + 1} of ${RIVALS.length}`, level ? 'A faster yellow car.' : 'The yellow car.');
+  else ui.tip(`Rival ${level + 1} of ${RIVALS.length}`, ['The yellow car.', 'A faster one: the orange car.', 'The fastest: the red car.'][level]);
+  $('gap').style.setProperty('--rival', ['#ffd24a', '#ff8f2e', '#ff4a3d'][level]);   // the colors view.js gives the rivals
   view.reset();
   acc = 0; resets = 0;
   enter('drive');
@@ -189,9 +190,9 @@ function finish() {
   const runInfo = played[played.length - 1];
   runInfo.stars = 0;
   const raced = level, paceTicks = rivalTicks[raced];
-  runInfo.rival = rivalText(run.finishTick, paceTicks, raced);
+  runInfo.rival = run.finished ? rivalText(run.finishTick, paceTicks, raced) : '';   // a drive that was ended early has no lap time
   if (!first) {
-    first = { setup, rec: recording, ticks: run.finishTick };
+    first = { setup, rec: recording, ticks: run.tick };
     log('run_finished');
     ask();
     return;
@@ -238,7 +239,7 @@ function openSession() {
     `fps ${stats.fps}${stats.capped ? ' capped at 30 (Low Power Mode?)' : ''} · lowest ${stats.minFps} · draw calls ${stats.drawCalls}`,
     `sound ${SOUND ? sound.status() : 'off in this build'}`,
     `fault ${fault.id} · tried ${tried.join(', ') || '-'}`,
-    ...played.map((p, i) => `run ${i + 1}: ${p.fault} ${p.car} · ${p.time === undefined ? 'unfinished' : p.time.toFixed(2) + ' s'} · put back ${p.resets}× · first steer ${p.steerAt === undefined ? 'none' : p.steerAt.toFixed(1) + ' s'}${p.time === undefined ? '' : ` · ${p.stars} stars · ${p.rival}`}`)
+    ...played.map((p, i) => `run ${i + 1}: ${p.fault} ${p.car} · ${p.time !== undefined ? p.time.toFixed(2) + ' s' : p.cutAt ? 'ended at ' + p.cutAt.toFixed(1) + ' s' : 'unfinished'} · put back ${p.resets}× · first steer ${p.steerAt === undefined ? 'none' : p.steerAt.toFixed(1) + ' s'}${p.time === undefined ? '' : ` · ${p.stars} stars · ${p.rival}`}`)
   ];
   const close = () => { sessionOpen = false; last = 0; ui.changed(); };
   const show = code => ui.showSession([...info(), code, navigator.userAgent].join('\n'), close);
@@ -268,6 +269,8 @@ function frame(now) {
     const runInfo = played[played.length - 1];
     runInfo.resets = run.resets;
     if (run.finished) { runInfo.time = run.finishTick / HZ; finish(); }
+    // the first drive and a wrong part stop once the fault has shown (?fix= is a test lap and runs whole)
+    else if (!params.has('fix') && driveEnds(fault, !!(part && part.right), run.s, run.tick / HZ)) { runInfo.cutAt = run.tick / HZ; finish(); }
   } else if (state === 'change') {
     changeT += dt;
     view.animatePart(part.mesh, part.anim, Math.min(1, changeT / 0.9));
@@ -275,13 +278,17 @@ function frame(now) {
   }
   if (state === 'result') return;          // the panel covers the car; leave the time to the clip
 
-  view.render(run, dt, state === 'drive' ? ghost : null, state === 'drive' && !rival.finished ? rival : null, state === 'drive' && braking);
+  view.render(run, dt, state === 'drive' && ghost && ghost.tick < first.rec.n ? ghost : null, state === 'drive' && !rival.finished ? rival : null, state === 'drive' && braking);
   if (state === 'question') ui.placeLabels(name => view.partPoint(name));
   if (!stats.firstFrameMs) { stats.firstFrameMs = Math.round(performance.now()); log('first_frame'); }
   if (state !== 'drive') return;
   stats.drawCalls = Math.max(stats.drawCalls, view.drawCalls());   // the peak, which is with the ghost on screen
 
   $('clock').textContent = (run.tick / HZ).toFixed(1) + ' s';
+  // The gap to the yellow car, once there is a changed car to race it with. Passing it on the road is beating it.
+  const gap = part && !rival.finished ? (rival.s - run.s) / Math.max(10, run.vx) : null;
+  $('gap').hidden = gap === null;
+  if (gap !== null) { $('gap').textContent = `${Math.abs(gap).toFixed(1)} s ${gap > 0 ? 'behind' : 'ahead'}`; $('gap').classList.toggle('ahead', gap <= 0); }
   const steer = recording.n ? recording.steer[recording.n - 1] : 0;
   if (steer !== shownSteer) { shownSteer = steer; $('dot').style.left = 50 - steer / 127 * 50 + '%'; }
 
