@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildRoad, createRun, driverSteer, stateHash, HZ, RIPPLES } from '../src/sim.js';
+import { buildRoad, createRun, driverSteer, racingLine, stateHash, HZ, RIPPLES } from '../src/sim.js';
 import { FAULTS, RIVAL, RIVAL_LEAD, setupFor } from '../src/faults.js';
 import { selfTest, EXPECTED } from '../src/selftest.js';
 
@@ -14,13 +14,15 @@ function drive(setup, opts = {}) {
   const road = buildRoad();
   if (opts.height) road.height = opts.height;
   const run = createRun(road, curves, setup);
+  const target = opts.line ? racingLine(road) : road;   // the rival aims at the racing line, everything else at the centre
+  const where = {};                                    // sideways position (m, left +) every 20 m
   const m = { v128: 0, dart: 0, dartYaw: 0, bend1: 0, slip: 0, spinAt: 0, minZ: 0, air: 0, off: 0, steerBend1: 0, n: 0, roll2: 0, crestZ: [], firstStop: 0 };
   let crest = 0;
   let seed = opts.seed || 0, wob = 0;
   while (!run.finished) {
     // a thumb is not a robot: with a seed, add a random steering error that changes ten times a second
     if (seed && run.tick % 24 === 0) { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; wob = ((seed >>> 16) % 41) - 20; }
-    let st = opts.handsOff && run.s < opts.handsOff ? 0 : driverSteer(road, run) + wob;
+    let st = opts.handsOff && run.s < opts.handsOff ? 0 : driverSteer(target, run) + wob;
     st = st > 127 ? 127 : st < -127 ? -127 : st;
     run.step(st, false);
     const d = Math.abs(run.d), t = run.tick / HZ;
@@ -37,9 +39,10 @@ function drive(setup, opts = {}) {
     if (run.off[0] && run.off[1] && run.off[2] && run.off[3]) m.off++;
     const c = RIPPLES.s0 + (crest + 0.5) * RIPPLES.wave;
     if (c < RIPPLES.s1 && run.s >= c) { m.crestZ.push(run.z); crest++; }
+    where[Math.round(run.s / 20) * 20] = run.d;
     if (opts.until && run.s >= opts.until) break;
   }
-  m.time = run.finishTick / HZ; m.stops = run.stops; m.steerBend1 /= m.n || 1; m.hash = stateHash(run); m.r = run.r;
+  m.time = run.finishTick / HZ; m.stops = run.stops; m.steerBend1 /= m.n || 1; m.hash = stateHash(run); m.r = run.r; m.where = where;
   return m;
 }
 const all = f => ({ broken: drive(setupFor(f, null)), ...Object.fromEntries(f.parts.map(p => [p.id, drive(setupFor(f, p.id))])) });
@@ -139,11 +142,27 @@ test('with a wobbly thumb (20 different drives each): good and right-fix cars ne
 });
 
 test('the rival is a clean, catchable lap: never lost, about 25 s, and no broken car can beat it even with the robot driving', () => {
-  const rival = drive(RIVAL);
+  const rival = drive(RIVAL, { line: true });
   rival.time -= RIVAL_LEAD / HZ;   // it starts up the road, so on the player's clock it finishes this much sooner
   assert.equal(rival.off, 0);
   assert.ok(rival.slip < 0.25);
   assert.ok(rival.time > 24.5 && rival.time < 25.5, 'rival time ' + rival.time);
   assert.ok(rival.time > drive({}).time + 2, 'well inside what the healthy car can do');
   for (const f of FAULTS) assert.ok(drive(setupFor(f, null)).time > rival.time, f.id + ' broken, driven perfectly, still loses to the rival');
+});
+
+test('the rival drives a racing line: wide before each bend, inside at its middle, and it is the quicker way round', () => {
+  const road = buildRoad(), line = racingLine(road);
+  for (let j = 0; j < road.n; j++) assert.ok(Math.abs(line.d[j]) <= 3, 'the line stays 1.5 m inside the road edge');
+  assert.equal(line.d[0], 0, 'it leaves from the player\'s spot');
+  const w = drive(RIVAL, { line: true }).where;   // where the car actually went, not where it aimed
+  // bend 1 is a left (136 to 270 m), bend 2 a right (326 to 460 m), then a left-right S (506 to 660 m). Left is +.
+  assert.ok(w[100] < -2 && w[200] > 2.5, 'bend 1: right side on the way in, left kerb in the middle: ' + w[100] + ', ' + w[200]);
+  assert.ok(w[400] < -2.5, 'bend 2: right kerb in the middle: ' + w[400]);
+  assert.ok(w[540] > 2.5 && w[620] < -2.5, 'the S: left kerb, then right kerb: ' + w[540] + ', ' + w[620]);
+  // same car, same power, same driver: the line alone must be worth time, with less sliding
+  const centre = drive({}), onLine = drive({}, { line: true });
+  assert.equal(onLine.off, 0);
+  assert.ok(onLine.time < centre.time - 0.3, 'the line is quicker: ' + onLine.time + ' vs ' + centre.time);
+  assert.ok(onLine.slip < centre.slip, 'and asks less of the tires: ' + onLine.slip + ' vs ' + centre.slip);
 });

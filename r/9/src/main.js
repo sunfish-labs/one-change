@@ -1,5 +1,5 @@
 // Boot, game loop, input, and the order of screens: drive -> question -> change -> drive -> result.
-import { buildRoad, createRun, driverSteer, HZ } from './sim.js';
+import { buildRoad, createRun, driverSteer, racingLine, HZ } from './sim.js';
 import { FAULTS, RIVAL, RIVAL_LEAD, setupFor, faultIndex } from './faults.js';
 import { selfTest, EXPECTED } from './selftest.js';
 import { createView } from './view.js';
@@ -26,9 +26,9 @@ const tried = [];      // part ids, in the order tried
 const played = [];     // one entry per run, for the session screen: which car, and how it went
 let carName = 'broken';
 let solve = null;      // the first solve: { stars, changes, ticks }
-let rival, rivalTicks; // the ghost to race, and its finish time, which never changes
+let rival, rivalTicks, line; // the ghost to race, its finish time (which never changes) and the line it drives
 
-const stepRival = r => { if (!r.finished) r.step(driverSteer(road, r), false); };
+const stepRival = r => { if (!r.finished) r.step(driverSteer(line, r), false); };
 const newRival = () => { const r = createRun(road, curves, RIVAL); for (let i = 0; i < RIVAL_LEAD; i++) stepRival(r); return r; };   // it starts up the road
 
 function release(e) {
@@ -237,6 +237,7 @@ async function boot() {
   if (!res.ok) throw new Error('curves.json: ' + res.status);
   curves = await res.json();
   road = buildRoad();
+  line = racingLine(road);
   const params = new URLSearchParams(location.search), fix = params.get('fix');
   let index = faultIndex(Date.now(), params.get('d'));
   if (!FAULTS[index]) index = faultIndex(Date.now());

@@ -71,12 +71,13 @@ export const FAULTS = [
   }
 ];
 
-// The rival ghost: the healthy car with the robot driver. It earns nothing: beating it is driving, not tuning.
-// It starts RIVAL_LEAD ticks (2 s) up the road and is down on power, so it starts in view ahead. The robot in a
-// fixed car passes it at about 10 s of 22.6, and it is then behind the camera; a thumb should catch it later. An equal-start rival fell behind the camera at once and was never seen.
-// On the player's clock it finishes at about 25.0 s (the robot flat out does 22.6 s, and a wobbly thumb beats that
-// in 3 drives of 20). The pace is a first guess, to be set from real players' times.
-export const RIVAL = { power: 31500 };
+// The rival ghost: the healthy car, a robot driver and a racing line (racingLine in sim.js): out wide, in to the
+// inside of each bend, out again. It earns nothing: beating it is driving, not tuning.
+// It starts RIVAL_LEAD ticks (2 s) up the road so it is in view ahead, and is down on power to hold its pace: about
+// 25.0 s on the player's clock. The owner's first fixed-car runs by thumb were 25.30, 22.56 and 24.94 s.
+// It never brakes or lifts: on this road the healthy car takes every bend flat out. A road with a tighter bend
+// needs a rival that brakes.
+export const RIVAL = { power: 30200 };
 export const RIVAL_LEAD = 480;
 
 export function setupFor(fault, partId) {

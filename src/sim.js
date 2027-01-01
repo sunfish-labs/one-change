@@ -107,6 +107,30 @@ export function roadHeight(s, d) {
   return 0;
 }
 
+// The rival's line: the path across the road's width that bends the least, which is what a racing line is.
+// Out wide before a bend, in to the inside at its middle, out wide again all fall out of that one rule.
+// Returns points in the road's own indexing, so driverSteer(line, run) aims at the line in place of the centre.
+// Plus, times and divide only, so every browser builds the same line.
+export function racingLine(road, lim = 3) {
+  const K = 20, m = Math.floor((road.n - 1) / K) + 1, d = new Float64Array(m);   // one free point every 10 m
+  const cx = i => road.X[i * K], cy = i => road.Y[i * K], nx = i => -road.TY[i * K], ny = i => road.TX[i * K];
+  const px = i => cx(i) + d[i] * nx(i), py = i => cy(i) + d[i] * ny(i);
+  // Move one point at a time to where the bend through it and its neighbours is least. The ends stay on the centre.
+  for (let sweep = 0; sweep < 4000; sweep++) for (let i = 2; i < m - 2; i++) {
+    const ax = px(i - 2) - 2 * px(i - 1) + cx(i), ay = py(i - 2) - 2 * py(i - 1) + cy(i);
+    const bx = px(i - 1) - 2 * cx(i) + px(i + 1), by = py(i - 1) - 2 * cy(i) + py(i + 1);
+    const ex = cx(i) - 2 * px(i + 1) + px(i + 2), ey = cy(i) - 2 * py(i + 1) + py(i + 2);
+    const v = (2 * (bx * nx(i) + by * ny(i)) - (ax * nx(i) + ay * ny(i)) - (ex * nx(i) + ey * ny(i))) / 6;
+    d[i] = v > lim ? lim : v < -lim ? -lim : v;
+  }
+  const X = new Float64Array(road.n), Y = new Float64Array(road.n), D = new Float64Array(road.n);
+  for (let j = 0; j < road.n; j++) {
+    const i = Math.floor(j / K), f = j / K - i, off = i + 1 < m ? d[i] + (d[i + 1] - d[i]) * f : 0;
+    D[j] = off; X[j] = road.X[j] - off * road.TY[j]; Y[j] = road.Y[j] + off * road.TX[j];
+  }
+  return { n: road.n, X, Y, d: D };
+}
+
 // ---------- curves ----------
 function lookup(xs, ys, x) {
   const n = xs.length;
