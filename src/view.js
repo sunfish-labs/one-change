@@ -732,7 +732,7 @@ export function createView(canvas, road, line) {
   const car = makeCar();
   const ghostCar = makeGhost(0x9bd4ff, 0.38);
   const RIVAL_COLORS = [0xffd24a, 0xff8f2e, 0xff4a3d];   // yellow, orange, red: each rival is quicker than the last
-  const rivalCar = makeGhost(RIVAL_COLORS[0], 0.72);
+  const rivalCar = makeGhost(RIVAL_COLORS[0], 0.9);   // nearly solid, so it is not taken for the see-through ghost
   const sky = makeSky();
 
   // Tire smoke on the road, dust off it: soft puffs that face the camera. One mesh for all of them.

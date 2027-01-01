@@ -5,6 +5,7 @@
 //   anim: up | thick | thin | toeIn
 // Numbers here are tuned in the model's tests (test/faults.test.js). Text is shown to players as written.
 // `action` is the big line on a label, in plain words; `label` is the part's name, shown small under it and used in later text.
+// `share` is the symptom as a friend reads it in a copied result: what is wrong, never which part fixes it.
 // `shownBy` is how far down the road (m) a car that is not fixed must get before its drive may end: past the stretch where this fault shows.
 // Every wrong part must visibly fail (the car is lost in at least 5 of 20 wobbly drives), or "Not fixed" would be unfair.
 // A change that half-works in real life (stiffer front springs for bump steer, a stiffer front bar for a stiff rear bar) is not offered.
@@ -14,10 +15,11 @@ export const FAULTS = [
   {
     id: 'rack',
     question: 'It darted over the bumps. What would you change?',
+    share: 'This car darts sideways over every bump.',
     setup: { frontToe: 'rackLow' },
     clipStart: 2.4, shownBy: 430,
     parts: [
-      { id: 'rack', label: 'Steering rack', action: 'Raise the steering', mesh: 'rack', anim: 'up', right: true,
+      { id: 'rack', label: 'Steering rack', action: 'Raise the steering rods', mesh: 'rack', anim: 'up', right: true,
         change: { frontToe: 'rackCorrect' },
         after: 'Straight over the bumps. The wheels stopped steering themselves.' },
       { id: 'frontSprings', label: 'Front springs', action: 'Soften the front', mesh: 'frontSprings', anim: 'thin', right: false,
@@ -34,10 +36,11 @@ export const FAULTS = [
   {
     id: 'rebound',
     question: 'It sank lower on every ripple, then slid wide. What would you change?',
+    share: 'This car sinks lower on every ripple, then slides wide.',
     setup: { rebF: 26000, rebR: 26000 },
     clipStart: 5.2, shownBy: 300,
     parts: [
-      { id: 'dampers', label: 'Dampers', action: 'Let the wheels drop back faster', mesh: 'dampers', anim: 'thin', right: true,
+      { id: 'dampers', label: 'Dampers', action: 'Let the wheels push back down faster', mesh: 'dampers', anim: 'thin', right: true,
         change: { rebF: 3200, rebR: 3400 },
         after: 'It rides the ripples at full height and the tires stay on the road.' },
       { id: 'springs', label: 'Springs', action: 'Make the springs stiffer', mesh: 'springs', anim: 'thick', right: false,
@@ -54,13 +57,14 @@ export const FAULTS = [
   {
     id: 'rearbar',
     question: 'The back snapped around in the bend. What would you change?',
+    share: 'The back of this car snaps around in the bend.',
     setup: { arbR: 60000 },
     clipStart: 6.0, shownBy: 300,
     parts: [
-      { id: 'rearBar', label: 'Rear anti-roll bar', action: 'Soften the bar linking the rear wheels', mesh: 'rearBar', anim: 'thin', right: true,
+      { id: 'rearBar', label: 'Rear anti-roll bar', action: 'Loosen the link between the rear wheels', mesh: 'rearBar', anim: 'thin', right: true,
         change: { arbR: 8000 },
         after: 'The back stays planted. Both rear tires share the work again.' },
-      { id: 'frontBar', label: 'Front anti-roll bar', action: 'Soften the bar linking the front wheels', mesh: 'frontBar', anim: 'thin', right: false,
+      { id: 'frontBar', label: 'Front anti-roll bar', action: 'Loosen the link between the front wheels', mesh: 'frontBar', anim: 'thin', right: false,
         change: { arbF: 8000 },
         after: 'Worse. A softer front grips harder in the bend, so the rear lets go even sooner.' },
       { id: 'rearSprings', label: 'Rear springs', action: 'Make the rear springs stiffer', mesh: 'rearSprings', anim: 'thick', right: false,

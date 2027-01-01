@@ -173,3 +173,14 @@ test('next car timer: real time to the midnight UTC that ends the car\u2019s day
   assert.equal(left(0), 'A new car is out');
   assert.equal(left(-60000), 'A new car is out');
 });
+
+test('the copied result tells a friend what is wrong and where to try it, and never names the fix', async () => {
+  const { shareText } = await import('../src/text.js');
+  const { FAULTS } = await import('../src/faults.js');
+  for (const f of FAULTS) {
+    const t = shareText('ONE CHANGE #2 🔧 ★★★ · first pick', f.share, 'https://example.com/game/');
+    assert.ok(t.endsWith('\nhttps://example.com/game/') && t.includes('One change fixes it.'));
+    for (const p of f.parts) for (const word of [p.label, p.action]) assert.ok(!t.toLowerCase().includes(word.toLowerCase()), `${f.id} gives away "${word}"`);
+  }
+  assert.equal(nextCarText(0, 0, 'purple'), 'Next: purple car in 24 h');
+});

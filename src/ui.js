@@ -96,7 +96,7 @@ export function choose(id) {
 }
 
 // One screen, top to bottom: the verdict, the evidence (clip, and why it worked), share, the one main button, the quiet offer.
-export function showResult({ fault, part, head, stars, meta, rival, streak, carDay, clip, filename, copyText, againLabel, onTry, onAgain, onNext, onSession }) {
+export function showResult({ fault, part, head, stars, meta, rival, streak, carDay, nextName, clip, filename, copyText, againLabel, onTry, onAgain, onNext, onSession }) {
   clear();
   const panel = $('panel');
   $('result').hidden = false;
@@ -115,7 +115,7 @@ export function showResult({ fault, part, head, stars, meta, rival, streak, carD
   if (rival) el('p', pills, rival);
   if (carDay != null) {
     const next = el('p', panel, '', 'small next');
-    const tick = () => { next.textContent = (streak >= 2 ? `${streak} days in a row · ` : '') + nextCarText(Date.now(), carDay); };
+    const tick = () => { next.textContent = (streak >= 2 ? `${streak} days in a row · ` : '') + nextCarText(Date.now(), carDay, nextName); };
     tick();
     nextTimer = setInterval(tick, 15000);
   }

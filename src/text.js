@@ -30,11 +30,11 @@ export function nextStreak(stored, today) {
   return { day: today, n: n && s.day === today ? n : n && s.day === today - 1 ? n + 1 : 1 };
 }
 // Time to the midnight UTC that ends carDay, the day of the car on screen, so it never starts over.
-export function nextCarText(now, carDay) {
+export function nextCarText(now, carDay, name) {
   const min = Math.ceil(((carDay + 1) * 86400000 - now) / 60000);
   if (min <= 0) return 'A new car is out';
   const h = Math.floor(min / 60), m = min % 60;
-  return 'Next car in ' + [h && h + ' h', (m || !h) && m + ' min'].filter(Boolean).join(' ');
+  return (name ? `Next: ${name} car in ` : 'Next car in ') + [h && h + ' h', (m || !h) && m + ' min'].filter(Boolean).join(' ');
 }
 // The result screen: headline, stars (0 shows none), the line under them and the rival line.
 // prevBest is the quickest earlier run of the fixed car, or null. `stars` is what the first solve earned.
@@ -53,6 +53,8 @@ export function resultLine(n, stars, ticks, rivalTicks, level = 0) {
   const beat = rivalText(ticks, rivalTicks, level);
   return `ONE CHANGE #${n} 🔧 ${starRow(stars)} · ${PICKS[3 - stars].toLowerCase()}${beat.startsWith('Beat') ? ' · b' + beat.slice(1) : ''}`;
 }
+// What a friend reads: the result, what is wrong with the car, and where to try it. Never the part.
+export const shareText = (line, symptom, url) => `${line}\n${symptom} One change fixes it. Can you find it?\n${url}`;
 export function workbenchLink(base, faultId) {
   // The shop keeps only utm_campaign on an order, so the game and the fault both go in it.
   const url = new URL(base);

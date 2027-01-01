@@ -4,7 +4,7 @@ import { FAULTS, RIVALS, RIVAL_LEAD, setupFor, faultIndex, driveEnds } from './f
 import { selfTest, EXPECTED } from './selftest.js';
 import { createView } from './view.js';
 import * as ui from './ui.js';
-import { lockedStars, nextStreak, resultLine, rivalText, starRow, verdict } from './text.js';
+import { lockedStars, nextStreak, resultLine, rivalText, shareText, starRow, verdict } from './text.js';
 import { log, events, checkReturn } from './log.js';
 import { createSound } from './sound.js';
 import { SOUND, LOOKS } from './config.js';
@@ -229,9 +229,10 @@ function finish() {
     ...result,
     streak: part.right ? solve.streak : 0,
     carDay: part.right && !params.has('d') && !all ? carDay : null,   // null: no next-car line
+    nextName: LOOKS[faultIndex((carDay + 1) * 86400000) % LOOKS.length].name,   // tomorrow's car by its paint, a true teaser
     clip: { road, curves, fault, first, attempt: { setup, rec: recording }, paint: '#' + LOOKS[(faultNo - 1) % LOOKS.length].paint.toString(16).padStart(6, '0'), text: part.right ? `Fixed ${starRow(result.stars)}` : 'Not fixed' },
     filename: `one-change-${faultNo}`,
-    copyText: part.right ? resultLine(faultNo, solve.stars, run.finishTick, paceTicks, raced) : '',   // the result line is for a solve
+    copyText: part.right ? shareText(resultLine(faultNo, solve.stars, run.finishTick, paceTicks, raced), fault.share, location.origin + location.pathname) : '',   // the result line is for a solve
     onTry: ask,
     onAgain: () => { log('played_again'); drive(setup); },   // only a free choice to drive again counts, not trying another part
     againLabel: unlocked ? `Race rival ${level + 1} of ${RIVALS.length}` : 'Drive again',
