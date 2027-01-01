@@ -70,3 +70,21 @@ test('the whole scene stays well inside the phone limit of 100 draw calls', () =
   const total = count(world) + count(makeCar().object) + 2 * count(ghost.object) + 3;   // plus sky, smoke and skid marks
   assert.ok(total <= 60, `${total} draw calls`);
 });
+
+test('from the first bend on, nothing solid stands where a lost car can slide (26 m off the edge)', () => {
+  const world = buildWorld(road, racingLine(road)), m = new THREE.Matrix4(), v = new THREE.Vector3(), solid = [];
+  for (const name of ['conifers', 'leafy', 'boards']) {
+    const o = world.getObjectByName(name);
+    for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); v.setFromMatrixPosition(m); if (name === 'boards' || v.y === 0) solid.push([v.x, v.z, name]); }
+  }
+  const wall = world.getObjectByName('barrier').geometry.attributes.position;
+  for (let i = 0; i < wall.count; i++) solid.push([wall.getX(i), wall.getZ(i), 'barrier']);
+  assert.ok(solid.length > 300);
+  for (const [x, z, name] of solid) {
+    let best = Infinity, at = 0;
+    for (let i = 0; i < road.n; i++) { const d = (road.X[i] - x) ** 2 + (-road.Y[i] - z) ** 2; if (d < best) { best = d; at = i; } }
+    const s = at * road.ds;
+    if (s > 175 && s < road.finish) assert.ok(Math.sqrt(best) >= road.half + 26, `${name} at s ${Math.round(s)} is ${Math.sqrt(best).toFixed(1)} m from the centre`);
+    else assert.ok(Math.sqrt(best) >= road.half + 6, `${name} at s ${Math.round(s)}`);
+  }
+});

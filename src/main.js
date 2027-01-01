@@ -227,7 +227,7 @@ function frame(now) {
     const n = Math.floor(acc * HZ);
     acc -= n / HZ;
     for (let i = 0; i < n && !run.finished; i++) tick();
-    if (run.resets !== resets) { resets = run.resets; view.reset(); }   // the car was put back on the road: snap the camera
+    if (run.resets !== resets) { resets = run.resets; view.reset(true); }   // the car was put back on the road: snap the camera
     const runInfo = played[played.length - 1];
     runInfo.resets = run.resets;
     if (run.finished) { runInfo.time = run.finishTick / HZ; finish(); }
