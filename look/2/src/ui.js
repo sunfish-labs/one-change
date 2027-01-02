@@ -127,7 +127,6 @@ function emailChoice(box, faultId) {
     input.setAttribute('aria-label', 'Email');
     input.placeholder = 'Email';
     const send = el('button', form, 'Send', 'quiet');
-    el('p', box, 'This is the only thing the game ever asks for.', 'small');
     const status = el('p', box, '', 'small');
     status.setAttribute('role', 'status');
     form.onsubmit = async e => {
