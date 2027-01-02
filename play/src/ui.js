@@ -148,7 +148,7 @@ export function showResult({ fault, part, head, stars, meta, rival, streak, carD
 
 function siteLink(faultId, cls = '') {
   const a = document.createElement('a');
-  a.textContent = 'See the real suspension behind this';
+  a.textContent = 'Now fix a real suspension';   // the page it opens: real corners that miss their targets, to fix by moving pivots
   a.className = cls;
   a.href = workbenchLink(WORKBENCH_URL, faultId);
   a.target = '_blank'; a.rel = 'noopener';
