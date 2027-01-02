@@ -40,8 +40,18 @@ const played = [];     // one entry per run, for the session screen: which car, 
 let carName = 'broken';
 let solve = null;      // the first solve: { stars, changes, ticks }
 let rival, line;       // the ghost to race and the line the rivals drive
+let losses = 0;        // races lost in a row to the rival now on the road
 let level = 0;         // which rival the next drive races; each car starts at the first and it never goes down
 const rivalTicks = []; // each level's finish time on the player's clock, which never changes
+// Worked out when the first drive ends, not at the start: three whole laps of sums the opening does not need,
+// and doing them mid-drive would drop frames.
+function rivalPaces() {
+  for (let n = rivalTicks.length; n < RIVALS.length; n++) {
+    const pace = createRun(road, curves, RIVALS[n]);
+    while (!pace.finished) stepRival(pace);
+    rivalTicks.push(pace.finishTick - RIVAL_LEAD);   // on the player's clock
+  }
+}
 const solved = new Set();   // fault ids solved in this visit
 
 const stepRival = r => { if (!r.finished) r.step(driverSteer(line, r), false); };
@@ -127,6 +137,7 @@ function enter(next) {
 
 function setLevel(n) {
   level = n;
+  losses = 0;
   view.setRivalLevel && view.setRivalLevel(level);
 }
 
@@ -206,6 +217,7 @@ function dayStreak() {
 function finish() {
   const runInfo = played[played.length - 1];
   runInfo.stars = 0;
+  rivalPaces();
   const raced = level, paceTicks = rivalTicks[raced];
   runInfo.rival = run.finished ? rivalText(run.finishTick, paceTicks, raced) : '';   // a drive that was ended early has no lap time
   if (!first) {
@@ -230,6 +242,10 @@ function finish() {
   const result = verdict({ right: part.right, changes: tried.length, ticks: run.finishTick, prevBest, rivalTicks: paceTicks, level: raced, stars: solve ? solve.stars : undefined });
   if (result.head !== 'No faster') sound.play(part.right ? 'fixed' : 'notFixed', result.stars);
   const unlocked = part.right && run.finishTick < paceTicks && raced < RIVALS.length - 1;
+  // Where a visit tends to end: the last rival is beaten, or the same one has won twice running.
+  const won = part.right && run.finishTick < paceTicks, ladderDone = won && raced === RIVALS.length - 1;
+  if (part.right) { losses = won ? 0 : losses + 1; if (!won) log('rival_lost', raced + 1); }
+  if (ladderDone) log('ladder_done');
   if (unlocked) { setLevel(raced + 1); log('rival_up', level + 1); }
   ui.showResult({
     fault, part,
@@ -242,6 +258,8 @@ function finish() {
     copyText: part.right ? shareText(resultLine(faultNo, solve.stars, run.finishTick, paceTicks, raced), fault.share, location.origin + location.pathname) : '',   // the result line is for a solve
     onTry: ask,
     onAgain: () => { log('played_again'); drive(setup); },   // only a free choice to drive again counts, not trying another part
+    repeat: part.right && prevBest !== null,
+    promote: ladderDone ? 'main' : losses >= 2 ? 'alt' : '',
     againLabel: unlocked ? `Race rival ${level + 1} of ${RIVALS.length}` : 'Drive again',
     onNext: all && part.right && solved.size < FAULTS.length ? nextCar : null,
     onSession: openSession
@@ -303,7 +321,7 @@ function frame(now) {
 
   view.render(run, dt, state === 'drive' && ghost && ghost.tick < first.rec.n ? ghost : null, state === 'drive' && !rival.finished ? rival : null, state === 'drive' && braking);
   if (state === 'question') ui.placeLabels(name => view.partPoint(name));
-  if (!stats.firstFrameMs) { stats.firstFrameMs = Math.round(performance.now()); log('first_frame'); }
+  if (!stats.firstFrameMs) { stats.firstFrameMs = Math.round(performance.now()); log('first_frame'); document.body.classList.add('up'); }
   if (state !== 'drive') return;
   stats.drawCalls = Math.max(stats.drawCalls, view.drawCalls());   // the peak, which is with the ghost on screen
 
@@ -344,11 +362,6 @@ async function boot() {
   if (!FAULTS[index]) index = faultIndex(Date.now());
   if (all) index = Math.floor(Math.random() * FAULTS.length);
   view = createView($('view'), road, line);
-  for (level = 0; level < RIVALS.length; level++) {
-    const pace = newRival();
-    while (!pace.finished) stepRival(pace);
-    rivalTicks.push(pace.finishTick - RIVAL_LEAD);   // on the player's clock
-  }
   loadCar(index);
   if (fix === 'good' || fault.parts.some(p => p.id === fix)) carName = fix;
   drive(fix === 'good' ? {} : setupFor(fault, fix));

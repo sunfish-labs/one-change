@@ -95,57 +95,75 @@ export function choose(id) {
   }
 }
 
-// One screen, top to bottom: the verdict, the evidence (clip, and why it worked), share, the one main button, the quiet offer.
-export function showResult({ fault, part, head, stars, meta, rival, streak, carDay, nextName, clip, filename, copyText, againLabel, onTry, onAgain, onNext, onSession }) {
+// One screen, top to bottom: the verdict, the evidence, the one main button, the quiet offer.
+// Players press the main button within seconds, so each kind of result shows only what it needs:
+//   the first solve: the clip, one line on why, and the longer reason behind a tap;
+//   a wrong part: the clip and what it did;
+//   a repeat race: the time and the rival, nothing to read.
+// `promote` lifts the link to the site to a full button where a visit tends to end: 'main' once the last rival is beaten,
+// 'alt' when the same rival has won twice running.
+export function showResult({ fault, part, head, stars, meta, rival, streak, carDay, nextName, clip, filename, copyText, againLabel, repeat, promote, onTry, onAgain, onNext, onSession }) {
   clear();
   const panel = $('panel');
   $('result').hidden = false;
   panel.scrollTop = 0;
+  panel.classList.toggle('compact', !!repeat);
   $('corner').onclick = onSession;
   // The verdict leads. A practised second run is seconds faster whatever was changed, so no time gain over the broken car is shown.
   el('h1', panel, head, head === 'Not fixed' ? 'no' : head === 'No faster' ? 'flat' : '');
-  if (stars) {
+  if (stars && !repeat) {
     const row = el('p', panel, '', 'stars');
     [...starRow(stars)].forEach((c, i) => { el('span', row, c, c === '☆' ? 'off' : '').style.animationDelay = i * 120 + 'ms'; });
     row.setAttribute('role', 'img');
     row.setAttribute('aria-label', `${stars} of 3 stars`);
   }
   const pills = el('div', panel, '', 'pills');
-  el('p', pills, meta);
+  if (repeat || !part.right) el('p', pills, meta);   // on the first solve the stars already say which pick it was
   if (rival) el('p', pills, rival);
-  if (carDay != null) {
+  if (!repeat) {
+    el('p', panel, part.after, 'after');
+    const mid = el('div', panel, '', 'mid'), clipBox = el('div', mid, '', 'clip');
+    stopClip = mountClip(clipBox, clip, { filename, copyText, actions: el('div', panel, '', 'row'), onShared: how => log('shared', how) });
+    if (part.right) {
+      el('p', panel, fault.exaggerated, 'small');   // always in view: the fault is drawn stronger than life
+      const why = el('details', panel, '', 'why');
+      el('summary', why, 'Why that worked');
+      for (const line of fault.why) el('p', why, line);
+    }
+  }
+  const site = part.right && promote && !offerClosed && WORKBENCH_URL ? siteLink(fault.id, promote === 'main' ? 'big main' : 'big alt') : null;
+  const go = el('div', panel, '', 'go');
+  const main = el('button', go, part.right ? againLabel : 'Try another part', onNext || promote === 'main' ? 'big main alt' : 'big main');
+  main.onclick = part.right ? onAgain : onTry;
+  if (onNext) el('button', go, 'Next car', 'big').onclick = onNext;
+  if (site) { const line = el('div', panel, '', 'go'); line.appendChild(site); if (promote === 'main') panel.insertBefore(line, go); }
+  if (carDay != null && (promote || !repeat)) {
     const next = el('p', panel, '', 'small next');
     const tick = () => { next.textContent = (streak >= 2 ? `${streak} days in a row · ` : '') + nextCarText(Date.now(), carDay, nextName); };
     tick();
     nextTimer = setInterval(tick, 15000);
   }
-  el('p', panel, part.after, 'after');
-  const mid = el('div', panel, '', 'mid'), clipBox = el('div', mid, '', 'clip');
-  if (part.right) {
-    const side = el('div', mid, '', 'side');
-    for (const line of [...fault.why, fault.exaggerated]) el('p', side, line);
-  }
-  stopClip = mountClip(clipBox, clip, { filename, copyText, actions: el('div', panel, '', 'row'), onShared: how => log('shared', how) });
-  const go = el('div', panel, '', 'go');
-  const main = el('button', go, part.right ? againLabel : 'Try another part', onNext ? 'big main alt' : 'big main');
-  main.onclick = part.right ? onAgain : onTry;
-  if (onNext) el('button', go, 'Next car', 'big').onclick = onNext;
-  if (part.right) offer(panel, fault.id);
+  if (part.right) offer(panel, fault.id, !site);
 }
 
-function offer(panel, faultId) {
+function siteLink(faultId, cls = '') {
+  const a = document.createElement('a');
+  a.textContent = 'See the real suspension behind this';
+  a.className = cls;
+  a.href = workbenchLink(WORKBENCH_URL, faultId);
+  a.target = '_blank'; a.rel = 'noopener';
+  a.onclick = () => log('offer_clicked', 'workbench');
+  return a;
+}
+
+function offer(panel, faultId, withSite = true) {
   if (offerClosed || !(EMAIL_ENDPOINT || WORKBENCH_URL)) return;
   const box = el('div', panel, '', 'offer');
   const close = el('button', box, '×', 'close');
   close.setAttribute('aria-label', 'Dismiss');
   close.onclick = () => { offerClosed = true; box.remove(); };
   if (EMAIL_ENDPOINT) emailChoice(el('div', box, '', 'email'), faultId);
-  if (WORKBENCH_URL) {
-    const a = el('a', box, 'See the real suspension behind this');
-    a.href = workbenchLink(WORKBENCH_URL, faultId);
-    a.target = '_blank'; a.rel = 'noopener';
-    a.onclick = () => log('offer_clicked', 'workbench');
-  }
+  if (WORKBENCH_URL && withSite) box.appendChild(siteLink(faultId));
   if (window.IntersectionObserver) {
     observer = new IntersectionObserver(entries => {
       if (entries.some(e => e.isIntersecting)) log('offer_seen');
