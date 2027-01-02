@@ -42,6 +42,15 @@ let solve = null;      // the first solve: { stars, changes, ticks }
 let rival, line;       // the ghost to race and the line the rivals drive
 let level = 0;         // which rival the next drive races; each car starts at the first and it never goes down
 const rivalTicks = []; // each level's finish time on the player's clock, which never changes
+// Worked out when the first drive ends, not at the start: three whole laps of sums the opening does not need,
+// and doing them mid-drive would drop frames.
+function rivalPaces() {
+  for (let n = rivalTicks.length; n < RIVALS.length; n++) {
+    const pace = createRun(road, curves, RIVALS[n]);
+    while (!pace.finished) stepRival(pace);
+    rivalTicks.push(pace.finishTick - RIVAL_LEAD);   // on the player's clock
+  }
+}
 const solved = new Set();   // fault ids solved in this visit
 
 const stepRival = r => { if (!r.finished) r.step(driverSteer(line, r), false); };
@@ -206,6 +215,7 @@ function dayStreak() {
 function finish() {
   const runInfo = played[played.length - 1];
   runInfo.stars = 0;
+  rivalPaces();
   const raced = level, paceTicks = rivalTicks[raced];
   runInfo.rival = run.finished ? rivalText(run.finishTick, paceTicks, raced) : '';   // a drive that was ended early has no lap time
   if (!first) {
@@ -303,7 +313,7 @@ function frame(now) {
 
   view.render(run, dt, state === 'drive' && ghost && ghost.tick < first.rec.n ? ghost : null, state === 'drive' && !rival.finished ? rival : null, state === 'drive' && braking);
   if (state === 'question') ui.placeLabels(name => view.partPoint(name));
-  if (!stats.firstFrameMs) { stats.firstFrameMs = Math.round(performance.now()); log('first_frame'); }
+  if (!stats.firstFrameMs) { stats.firstFrameMs = Math.round(performance.now()); log('first_frame'); document.body.classList.add('up'); }
   if (state !== 'drive') return;
   stats.drawCalls = Math.max(stats.drawCalls, view.drawCalls());   // the peak, which is with the ghost on screen
 
@@ -344,11 +354,6 @@ async function boot() {
   if (!FAULTS[index]) index = faultIndex(Date.now());
   if (all) index = Math.floor(Math.random() * FAULTS.length);
   view = createView($('view'), road, line);
-  for (level = 0; level < RIVALS.length; level++) {
-    const pace = newRival();
-    while (!pace.finished) stepRival(pace);
-    rivalTicks.push(pace.finishTick - RIVAL_LEAD);   // on the player's clock
-  }
   loadCar(index);
   if (fix === 'good' || fault.parts.some(p => p.id === fix)) carName = fix;
   drive(fix === 'good' ? {} : setupFor(fault, fix));

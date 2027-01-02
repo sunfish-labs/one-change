@@ -4,9 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>ONE CHANGE</title>
+<!-- Everything the first frame needs, asked for at once: without these each file is only found after the one before it arrives. -->
+<link rel="modulepreload" href="vendor/three.core.min.js">
+<link rel="modulepreload" href="vendor/three.module.min.js">
+<link rel="modulepreload" href="src/view.js">
+<link rel="modulepreload" href="src/main.js">
+<link rel="modulepreload" href="src/sim.js">
+<link rel="modulepreload" href="src/faults.js">
+<link rel="modulepreload" href="src/ui.js">
+<link rel="modulepreload" href="src/clip.js">
+<link rel="modulepreload" href="src/text.js">
+<link rel="modulepreload" href="src/log.js">
+<link rel="modulepreload" href="src/sound.js">
+<link rel="modulepreload" href="src/config.js">
+<link rel="modulepreload" href="src/selftest.js">
+<link rel="preload" href="data/curves.json" as="fetch" crossorigin>
 <style>
 html, body { position: fixed; inset: 0; margin: 0; overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-body { background: #7ec3f0; color: #fff; font: 600 16px -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+body { background: linear-gradient(#3f8fe0, #d3eafb 36%, #58a94a 36%, #4a9a40); color: #fff; font: 600 16px -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 #view, #pad { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: block; }
 #pad { touch-action: none; }
 #hud, #track { position: fixed; pointer-events: none; text-shadow: 0 1px 3px #000; }
@@ -18,6 +33,10 @@ body:not(.driving) #hud, body:not(.driving) #track { display: none; }
 #gap.ahead { color: #7df08a; }
 #track { left: 25%; width: 50%; bottom: calc(36px + env(safe-area-inset-bottom)); height: 2px; background: #fff; opacity: .3; }
 #dot { position: absolute; top: -6px; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 7px; background: #fff; }
+
+/* Until the first frame: a road into the distance, so the wait is not a blank screen. */
+body:not(.up)::before { content: ''; position: fixed; left: 0; right: 0; top: 36%; bottom: 0; background: #41464e; clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); }
+body.up { background: #7ec3f0; }
 
 [hidden] { display: none !important; }
 #ui { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; touch-action: manipulation; }
@@ -107,7 +126,7 @@ body:not(.driving) #mute { display: none; }
   <svg id="lines" aria-hidden="true"></svg>
   <div id="labels"></div>
   <p id="q" role="status" hidden></p>
-  <p id="tip" role="status" hidden></p>
+  <p id="tip" role="status" class="hold">This car is broken.<span>Loading…</span></p>
   <button id="mute" aria-label="Sound on or off"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="#fff"/><path class="on" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="off" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button>
   <div id="result" hidden><div id="panel"></div><button id="corner" aria-label="Session log"></button></div>
   <div id="session" hidden><pre id="log"></pre><button id="close">Close</button></div>
