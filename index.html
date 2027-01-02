@@ -89,8 +89,11 @@ body:not(.driving) #mute { display: none; }
 #panel > .mid { flex: 1 0 auto; display: flex; justify-content: center; align-items: center; gap: 14px; }
 .clip { flex: none; height: var(--clip); width: calc(var(--clip) * 9 / 16); }
 .clip canvas { display: block; width: 100%; height: 100%; border-radius: 6px; }
-.side { flex: 1 1 0; min-width: 0; text-align: left; font-size: 13px; line-height: 1.3; font-weight: 400; opacity: .85; display: flex; flex-direction: column; gap: 8px; }
-.side p:last-child { opacity: .7; }
+.why { font-size: 13px; line-height: 1.3; font-weight: 400; text-align: left; }
+.why summary { text-align: center; color: #8ab4ff; padding: 8px 4px; cursor: pointer; }
+.why p { opacity: .85; margin-top: 6px !important; }
+#panel.compact { justify-content: center; gap: 14px; }
+a.big { display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 17px; }
 .row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 10px; min-height: 44px; font-size: 14px; }
 .row span { font-weight: 400; opacity: .7; }
 .row button { min-height: 44px; font-size: 15px; }

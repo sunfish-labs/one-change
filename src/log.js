@@ -9,7 +9,7 @@ export const visit = { car: '', link: '', picks: '', stars: '', fps: '', src: ''
 export const isLocal = () => typeof location !== 'undefined' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const seen = new Set();
 // Most events are counted once a visit. These happen once per car or per press, so each one is kept.
-const EVERY = new Set(['change_made', 'solved', 'played_again', 'next_car', 'rival_up']);
+const EVERY = new Set(['change_made', 'solved', 'played_again', 'next_car', 'rival_up', 'rival_lost']);
 
 export function log(name, detail) {
   const key = name === 'shared' ? name + detail : name;
